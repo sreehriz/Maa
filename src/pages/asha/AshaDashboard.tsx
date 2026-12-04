@@ -432,7 +432,7 @@ export function AshaDashboard() {
                   <p className="text-[16px] font-normal leading-[1.75] text-[var(--text-muted)]">
                     {isSupervisorAuthorized
                       ? `Supervisor Profile (${activeWorkersDirectory.length} ASHA workers overseen)`
-                      : 'ASHA Worker Profile (Demonstration View)'}
+                      : 'ASHA Worker Profile'}
                   </p>
                 </div>
               </div>

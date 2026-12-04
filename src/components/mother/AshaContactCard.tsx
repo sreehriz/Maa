@@ -112,7 +112,7 @@ export function AshaContactCard({ asha }: AshaContactCardProps) {
             />
             <span>
               Direct calling and in-app messaging with your ASHA worker will be enabled in a
-              future phase. No call or message was placed in this demonstration preview.
+              future update. No call or message was placed from this preview.
             </span>
           </div>
         )}

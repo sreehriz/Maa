@@ -66,7 +66,7 @@ export const FLAGGED_CASES_MOCK: FlaggedCaseItem[] = [
     loggedDate: '03 Dec 2026',
     priority: 'attention',
     sampleDetail:
-      'Sample demonstration entry: scheduled for follow-up BP re-check and PHC referral coordination.',
+      'Scheduled for follow-up BP re-check and PHC referral coordination.',
   },
   {
     id: 'flag-2',
@@ -77,7 +77,7 @@ export const FLAGGED_CASES_MOCK: FlaggedCaseItem[] = [
     loggedDate: '02 Dec 2026',
     priority: 'attention',
     sampleDetail:
-      'Sample demonstration entry: flagged for routine review at Example Rural Health Centre.',
+      'Flagged for routine review at Example Rural Health Centre.',
   },
   {
     id: 'flag-3',
@@ -88,7 +88,7 @@ export const FLAGGED_CASES_MOCK: FlaggedCaseItem[] = [
     loggedDate: '01 Dec 2026',
     priority: 'follow-up',
     sampleDetail:
-      'Sample demonstration entry: home follow-up visit planned to reschedule ANC check-up.',
+      'Home follow-up visit planned to reschedule ANC check-up.',
   },
   {
     id: 'flag-4',
@@ -99,7 +99,7 @@ export const FLAGGED_CASES_MOCK: FlaggedCaseItem[] = [
     loggedDate: '30 Nov 2026',
     priority: 'follow-up',
     sampleDetail:
-      'Sample demonstration entry: routine late-trimester check-in and birth preparedness review.',
+      'Routine late-trimester check-in and birth preparedness review.',
   },
 ];
 

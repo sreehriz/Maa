@@ -124,7 +124,7 @@ export function AppointmentCard({
             ].join(' ')}
           >
             <p className="text-[14px] font-medium leading-[1.43] text-[var(--text-primary)]">
-              Visit Note (Demonstration)
+              Visit Note
             </p>
             <p className="text-[16px] font-normal leading-[1.75] text-[var(--text-muted)]">
               {appointment.visitNote}

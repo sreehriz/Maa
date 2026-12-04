@@ -15,7 +15,7 @@ import type {
  * They do not represent real medical records, clinical evaluations, or diagnoses.
  */
 export const SAMPLE_DATA_NOTICE =
-  'Sample demonstration data only — not real patient records, medical advice, or clinical diagnoses.';
+  'Sample data only — not real patient records, medical advice, or clinical diagnoses.';
 
 export const MOTHER_PROFILE_MOCK: MotherProfileData = {
   fullName: 'Ananya',
@@ -23,7 +23,7 @@ export const MOTHER_PROFILE_MOCK: MotherProfileData = {
   registeredMobile: '+91 ••••••3210',
   villageCluster: 'Rampur Primary Care Cluster (Sample)',
   preferredLanguage: 'English / हिंदी',
-  mcpCardRef: 'MCP-DEMO-2026-041',
+  mcpCardRef: 'MCP-2026-041',
 };
 
 export const PREGNANCY_OVERVIEW_MOCK: PregnancyOverviewData = {
@@ -41,7 +41,7 @@ export const HEALTH_METRICS_MOCK: HealthMetricItem[] = [
     id: 'blood-pressure',
     label: 'Blood Pressure',
     value: '120/80 mmHg',
-    sublabel: 'Sample demonstration reading',
+    sublabel: 'Sample reading',
     recordedDate: 'Last recorded: 01 Dec 2026',
     tone: 'pink',
   },
@@ -49,7 +49,7 @@ export const HEALTH_METRICS_MOCK: HealthMetricItem[] = [
     id: 'weight',
     label: 'Weight',
     value: '58.5 kg',
-    sublabel: 'Sample demonstration reading',
+    sublabel: 'Sample reading',
     recordedDate: 'Last recorded: 01 Dec 2026',
     tone: 'rose',
   },
@@ -57,7 +57,7 @@ export const HEALTH_METRICS_MOCK: HealthMetricItem[] = [
     id: 'haemoglobin',
     label: 'Haemoglobin',
     value: '11.2 g/dL',
-    sublabel: 'Sample demonstration reading',
+    sublabel: 'Sample reading',
     recordedDate: 'Last recorded: 25 Nov 2026',
     tone: 'peach',
   },

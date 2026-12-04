@@ -86,7 +86,66 @@ export class MotherDatabase extends Dexie {
           });
       });
 
-    this.version(DATABASE_VERSION).stores({ ...DATABASE_STORES_V5 });
+    this.version(5).stores({ ...DATABASE_STORES_V5 });
+
+    this.version(DATABASE_VERSION)
+      .stores({ ...DATABASE_STORES_V5 })
+      .upgrade(async (tx) => {
+        const cleanDemoLabel = (text: string): string =>
+          text
+            .replace(/\(Demo ASHA (\d+)\)/g, '(ASHA $1)')
+            .replace(/\bDemo ASHA (\d+)\b/g, 'ASHA $1');
+
+        await tx
+          .table<AshaWorkerDbRecord, number>('ashaWorkers')
+          .toCollection()
+          .modify((worker) => {
+            if (typeof worker.name === 'string' && worker.name.includes('Demo')) {
+              worker.name = cleanDemoLabel(worker.name);
+            }
+          });
+
+        await tx
+          .table<MotherDbRecord, number>('mothers')
+          .toCollection()
+          .modify((mother) => {
+            if (
+              typeof mother.assignedAshaName === 'string' &&
+              mother.assignedAshaName.includes('Demo')
+            ) {
+              mother.assignedAshaName = cleanDemoLabel(mother.assignedAshaName);
+            }
+          });
+
+        await tx
+          .table<AntenatalVisitDbRecord, number>('antenatalVisits')
+          .toCollection()
+          .modify((visit) => {
+            if (
+              typeof visit.recordedBy === 'string' &&
+              visit.recordedBy.includes('Demo')
+            ) {
+              visit.recordedBy = cleanDemoLabel(visit.recordedBy);
+            }
+            if (
+              typeof visit.observations === 'string' &&
+              visit.observations.includes('Demo')
+            ) {
+              visit.observations = visit.observations
+                .replace(/Demo baseline record/g, 'Baseline record')
+                .replace(/labelled as Demo estimate/g, 'labelled as Baseline estimate');
+            }
+            if (
+              typeof visit.workerNotes === 'string' &&
+              visit.workerNotes.includes('demonstration')
+            ) {
+              visit.workerNotes = visit.workerNotes.replace(
+                /Initial demonstration estimates/g,
+                'Initial baseline estimates'
+              );
+            }
+          });
+      });
   }
 }
 

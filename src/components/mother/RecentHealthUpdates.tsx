@@ -38,7 +38,7 @@ export function RecentHealthUpdates({
             Recent health updates
           </h3>
           <p className="mt-1 text-[16px] font-normal leading-[1.75] text-[var(--text-muted)]">
-            Sample log entries for demonstration preview
+            Recorded health log entries
           </p>
         </div>
 

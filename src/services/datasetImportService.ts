@@ -952,11 +952,11 @@ export function buildMotherRecordsFromCsv(
             : undefined,
         observations:
           admissionReason && admissionReason !== 'Unknown'
-            ? `Demo baseline record paired with hospital register summary (${ancVisitsCount ?? 1} prior ANC visit(s), admission ${ADMISSION_REASON_LABELS[admissionReason] ?? admissionReason}). Estimated measurements labelled as Demo estimate.`
-            : `Demo baseline record paired with hospital register summary (${ancVisitsCount ?? 1} prior ANC visit(s)).`,
+            ? `Baseline record paired with hospital register summary (${ancVisitsCount ?? 1} prior ANC visit(s), admission ${ADMISSION_REASON_LABELS[admissionReason] ?? admissionReason}). Estimated measurements labelled as Baseline estimate.`
+            : `Baseline record paired with hospital register summary (${ancVisitsCount ?? 1} prior ANC visit(s)).`,
         workerNotes:
           vitalNotes.join(' · ') ||
-          'Initial demonstration estimates generated from valid maternal domain ranges — update with actual ASHA measurements.',
+          'Initial baseline estimates generated from valid maternal domain ranges — update with actual ASHA measurements.',
         referralAdvised: careStatus === 'flagged' ? 'yes' : 'not-assessed',
         referralReason:
           careStatus === 'flagged'

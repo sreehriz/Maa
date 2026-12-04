@@ -569,7 +569,7 @@ export function MaternalHealthMeasurementsCard({
               <span className="font-mono font-medium text-[var(--text-primary)]">
                 {activeAshaId}
               </span>
-              . Updates replace demo estimates with actual ASHA-verified records and append a session in Visit History.
+              . Updates replace baseline estimates with actual ASHA-verified records and append a session in Visit History.
             </p>
             <div className="flex items-center gap-2">
               <LoadingButton

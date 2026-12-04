@@ -295,7 +295,7 @@ export function ExperimentalMlScreeningSection({
         return {
           label,
           state: verified ? ('verified' as const) : ('demo' as const),
-          displayValue: `${entry.value} ${unit}${verified ? '' : ' (demo baseline)'}`,
+          displayValue: `${entry.value} ${unit}${verified ? '' : ' (baseline)'}`,
         };
       }),
     ];
@@ -648,7 +648,7 @@ export function ExperimentalMlScreeningSection({
                   className="h-4 w-4 rounded accent-[#c45b6b]"
                 />
                 <span>
-                  Allow synthetic demo baseline measurements (development testing only)
+                  Allow baseline estimates for screening (testing only)
                 </span>
               </label>
             ) : (
@@ -721,9 +721,9 @@ export function ExperimentalMlScreeningSection({
             <div className="text-[13px] space-y-1 text-[var(--text-primary)]">
               {latestResponse.validation.unverified_fields.length > 0 && (
                 <div>
-                  <strong>Unverified demo/pending measurements:</strong>{' '}
+                  <strong>Unverified baseline/pending measurements:</strong>{' '}
                   {latestResponse.validation.unverified_fields.join(', ')}. Update actual vitals
-                  above or enable the dev-testing toggle for synthetic baselines.
+                  above or enable the baseline testing toggle.
                 </div>
               )}
               {latestResponse.validation.missing_fields.length > 0 && (

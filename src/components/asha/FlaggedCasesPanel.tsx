@@ -34,7 +34,7 @@ export function FlaggedCasesPanel({ cases, onViewAllMothers }: FlaggedCasesPanel
             Clinically flagged cases
           </h3>
           <p className="mt-1 text-[16px] font-normal leading-[1.75] text-[var(--text-muted)]">
-            Sample follow-up queue — review-only demonstration indicators, not ML predictions.
+            Follow-up queue — review-only indicators, not ML predictions.
           </p>
         </div>
 

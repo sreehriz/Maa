@@ -50,7 +50,7 @@ export interface HealthMeasurementsEditInput {
 }
 
 export const MEASUREMENT_STATUS_LABELS: Record<MeasurementStatus, string> = {
-  estimated_demo: 'Demo estimate',
+  estimated_demo: 'Baseline estimate',
   pending: 'Awaiting measurement',
   recorded: 'Recorded by ASHA',
   updated: 'Updated',

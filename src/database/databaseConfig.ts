@@ -1,5 +1,5 @@
 export const DATABASE_NAME = 'MotherHealthcareDB';
-export const DATABASE_VERSION = 5;
+export const DATABASE_VERSION = 6;
 
 /**
  * Dexie Version 1 table index definitions (preserved for smooth IndexedDB upgrades).

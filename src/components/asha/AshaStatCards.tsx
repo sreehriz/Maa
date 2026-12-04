@@ -82,7 +82,7 @@ export function AshaStatCards({ stats, onSelectSection }: AshaStatCardsProps) {
           Cluster overview
         </h2>
         <span className="text-[14px] leading-[1.43] text-[var(--text-muted)]">
-          Sample demonstration summary
+          Cluster metrics summary
         </span>
       </div>
 

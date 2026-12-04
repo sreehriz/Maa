@@ -65,7 +65,7 @@ export function buildDemoAshaWorkers(
 
     workers.push({
       workerId,
-      name: `${first} ${last} (Demo ASHA ${i})`,
+      name: `${first} ${last} (ASHA ${i})`,
       mobileNumber: `90000${String(10000 + i).slice(-5)}`,
       village: area,
       district: 'Mandya',
