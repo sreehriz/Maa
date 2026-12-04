@@ -1,3 +1,7 @@
+import { isIndexedDbSupported } from '@/database/MotherDatabase';
+import { seedDemoDatabaseOnce } from '@/database/seedDemoData';
+import { ashaRepository } from '@/repositories/ashaRepository';
+import { motherRepository } from '@/repositories/motherRepository';
 import type {
   AshaLoginPayload,
   AuthResponse,
@@ -19,6 +23,7 @@ import {
 interface PendingOtpEntry {
   code: string;
   expiresAt: number;
+  motherId: string;
 }
 
 const MOCK_LATENCY_MS = 550;
@@ -60,12 +65,29 @@ class MockAuthService implements IAuthService {
       throw new Error(validationError);
     }
 
+    if (!isIndexedDbSupported()) {
+      throw new Error(
+        'Local storage is unavailable in this browser. Unable to verify recorded mobile numbers.'
+      );
+    }
+
+    await seedDemoDatabaseOnce();
+    const matchedMother =
+      await motherRepository.getMotherByRegisteredMobile(mobileNumber);
+
+    if (!matchedMother) {
+      throw new Error(
+        'No active mother account matches this phone number. Please enter the exact number recorded by your ASHA worker.'
+      );
+    }
+
     const normalizedKey = `${countryCode}:${sanitizeDigits(mobileNumber)}`;
     const ephemeralCode = generateEphemeralOtp();
 
     this.pendingOtps.set(normalizedKey, {
       code: ephemeralCode,
       expiresAt: Date.now() + OTP_TTL_SECONDS * 1000,
+      motherId: matchedMother.motherId,
     });
 
     return {
@@ -73,7 +95,7 @@ class MockAuthService implements IAuthService {
       maskedPhone: maskPhoneNumber(countryCode, mobileNumber),
       devMockOtpHint: ephemeralCode,
       expiresInSeconds: OTP_TTL_SECONDS,
-      message: 'Development mock verification code generated.',
+      message: 'Verification code generated for registered mother profile.',
     };
   }
 
@@ -121,21 +143,34 @@ class MockAuthService implements IAuthService {
       };
     }
 
+    const matchedMother = isIndexedDbSupported()
+      ? await motherRepository.getMotherByRegisteredMobile(mobileNumber)
+      : null;
+
+    if (!matchedMother) {
+      this.pendingOtps.delete(normalizedKey);
+      return {
+        success: false,
+        message:
+          'This phone number is not currently linked to an active mother record. Please contact your ASHA worker.',
+        isMockSession: true,
+      };
+    }
+
     this.pendingOtps.delete(normalizedKey);
 
-    const digits = sanitizeDigits(mobileNumber);
-    const mockUser: AuthUser = {
-      id: `mother-mock-${digits.slice(-4)}`,
+    const authenticatedMother: AuthUser = {
+      id: matchedMother.motherId,
       role: 'MOTHER',
-      displayName: 'Ananya Devi',
-      identifier: maskPhoneNumber(countryCode, digits),
-      regionLabel: 'Primary Care Cluster (Mock)',
+      displayName: matchedMother.fullName,
+      identifier: matchedMother.mobileNumber,
+      regionLabel: `${matchedMother.village}, ${matchedMother.healthCentre}`,
     };
 
     return {
       success: true,
-      user: mockUser,
-      message: 'Signed in to Mother portal (Development Mock Session).',
+      user: authenticatedMother,
+      message: 'Signed in to Mother portal.',
       isMockSession: true,
     };
   }
@@ -164,13 +199,52 @@ class MockAuthService implements IAuthService {
       };
     }
 
-    const cleanIdentifier = identifier.trim();
+    const cleanIdentifier = identifier.trim().toUpperCase();
+    const isSupervisorLogin = cleanIdentifier.startsWith('SUPERVISOR');
+
+    if (isIndexedDbSupported()) {
+      try {
+        await seedDemoDatabaseOnce();
+      } catch {
+        // Proceed with session creation cleanly
+      }
+    }
+
+    if (isSupervisorLogin) {
+      const displayHandle = identifier.trim().toLowerCase();
+      const supervisorUser: AuthUser = {
+        id: cleanIdentifier,
+        role: 'SUPERVISOR',
+        displayName: `Supervisor (${displayHandle})`,
+        identifier: displayHandle,
+        regionLabel: 'Mandya District Supervision Cluster',
+      };
+
+      return {
+        success: true,
+        user: supervisorUser,
+        message: 'Signed in as ASHA Supervisor (Development Session).',
+        isMockSession: true,
+      };
+    }
+
+    let matchedWorker = null;
+    if (isIndexedDbSupported()) {
+      try {
+        matchedWorker = await ashaRepository.getAshaByMobileOrId(cleanIdentifier);
+      } catch {
+        matchedWorker = null;
+      }
+    }
+
+    const resolvedWorkerId = matchedWorker?.workerId ?? cleanIdentifier;
     const mockWorker: AuthUser = {
-      id: `asha-mock-${cleanIdentifier.toLowerCase()}`,
+      id: resolvedWorkerId,
       role: 'ASHA_WORKER',
-      displayName: 'Sunita Kumari',
-      identifier: cleanIdentifier.toUpperCase(),
-      regionLabel: 'Sub-Centre Health Unit (Mock)',
+      displayName: matchedWorker?.name ?? `ASHA Worker (${resolvedWorkerId})`,
+      identifier: resolvedWorkerId,
+      regionLabel:
+        matchedWorker?.healthCentre ?? 'Example Rural Health Centre',
     };
 
     return {

@@ -11,17 +11,12 @@ export function PortalSelector() {
 
   return (
     <section aria-labelledby="portal-selection-heading" className="space-y-6">
-      <div className="space-y-2">
-        <h2
-          id="portal-selection-heading"
-          className="font-serif text-3xl sm:text-[34px] font-bold tracking-tight text-[#49383D] leading-tight"
-        >
-          {copy.portalHeading}
-        </h2>
-        <p className="text-[15px] sm:text-base text-[#806D70]">
-          {copy.portalSubheading}
-        </p>
-      </div>
+      <h2
+        id="portal-selection-heading"
+        className="text-[16px] font-normal leading-[1.75] text-[var(--text-muted)]"
+      >
+        {copy.portalSubheading}
+      </h2>
 
       <div className="grid grid-cols-1 gap-4">
         <PortalCard
@@ -43,7 +38,7 @@ export function PortalSelector() {
         />
       </div>
 
-      <p className="text-xs text-[#806D70] pt-1 leading-relaxed">
+      <p className="text-[14px] leading-[1.43] text-[var(--text-muted)] pt-1">
         Your privacy and care records stay protected. Offline synchronization will keep your
         updates safe even without mobile data.
       </p>

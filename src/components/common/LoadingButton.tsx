@@ -1,5 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
+import { useTheme } from '@/hooks/useTheme';
 
 type ButtonVariant = 'mother' | 'asha' | 'primary' | 'outline';
 
@@ -11,7 +12,18 @@ interface LoadingButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: ReactNode;
 }
 
-const VARIANT_STYLES: Record<ButtonVariant, string> = {
+const DARK_VARIANT_STYLES: Record<ButtonVariant, string> = {
+  mother:
+    'bg-[#FFCED8]/18 backdrop-blur-md text-[#ECECEC] border border-[#FFCED8]/45 hover:bg-[#FFCED8]/28 hover:border-[#FFCED8]/70 hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.22),0_8px_22px_rgba(255,206,216,0.28)] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_14px_rgba(0,0,0,0.28)]',
+  asha:
+    'bg-[#FFE8C4]/18 backdrop-blur-md text-[#ECECEC] border border-[#FFE8C4]/45 hover:bg-[#FFE8C4]/28 hover:border-[#FFE8C4]/70 hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.22),0_8px_22px_rgba(255,232,196,0.28)] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_4px_14px_rgba(0,0,0,0.28)]',
+  primary:
+    'bg-[#ECECEC] text-[#171717] border border-[#ECECEC] hover:bg-white active:bg-[#d9d9d9] shadow-[0_4px_14px_rgba(0,0,0,0.25)]',
+  outline:
+    'bg-[#2A2A2A] text-[#ECECEC] border border-white/12 hover:bg-[#323232] hover:border-white/20',
+};
+
+const LIGHT_VARIANT_STYLES: Record<ButtonVariant, string> = {
   mother:
     'bg-[#FFCED8]/65 backdrop-blur-md text-[#49383D] border border-white/80 ring-1 ring-[#f0b4c1]/80 hover:bg-[#FFCED8]/90 hover:shadow-[inset_0_1px_1px_rgba(255,255,255,0.95),0_8px_22px_rgba(255,206,216,0.75)] shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_4px_14px_rgba(255,206,216,0.4)]',
   asha:
@@ -34,7 +46,9 @@ export function LoadingButton({
   type = 'button',
   ...props
 }: LoadingButtonProps) {
+  const { isDark } = useTheme();
   const isDisabled = disabled || isLoading;
+  const styles = isDark ? DARK_VARIANT_STYLES[variant] : LIGHT_VARIANT_STYLES[variant];
 
   return (
     <button
@@ -43,9 +57,9 @@ export function LoadingButton({
       aria-busy={isLoading}
       className={[
         'inline-flex min-h-[48px] items-center justify-center gap-2.5 rounded-xl px-5 py-3',
-        'text-[15px] font-medium tracking-[0.01em] transition-all duration-200',
-        'focus-brand cursor-pointer disabled:cursor-not-allowed disabled:opacity-60',
-        VARIANT_STYLES[variant],
+        'text-[14px] font-medium leading-[1.43] theme-transition',
+        'focus-brand cursor-pointer disabled:cursor-not-allowed disabled:opacity-55',
+        styles,
         fullWidth ? 'w-full' : '',
         className,
       ]

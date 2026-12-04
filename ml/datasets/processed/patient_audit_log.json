@@ -1,0 +1,52 @@
+{
+  "dataset": "maternal_dataset.csv",
+  "sha256": "53ffa2755c4b3f64e695d6d34b107e04a5700d050e5a4ff9198a688e888c2018",
+  "raw_rows": 609,
+  "raw_columns": [
+    "patient_id",
+    "mother_age_years",
+    "parity",
+    "gravida",
+    "anc_visits",
+    "admission_reason",
+    "gestational_age_weeks",
+    "delivery_mode",
+    "baby_condition",
+    "baby_sex",
+    "birth_weight_grams",
+    "apgar_score",
+    "high_risk"
+  ],
+  "exact_duplicate_rows": 0,
+  "unique_patient_ids": 609,
+  "target_counts": {
+    "Yes": 379,
+    "No": 230
+  },
+  "missing_values": {
+    "birth_weight_grams": 212,
+    "apgar_score": 222
+  },
+  "flagged_anomalies": {
+    "parity_gt_gravida": 25,
+    "gravida_eq_0": 12,
+    "gestational_age_lt_28": 1
+  },
+  "excluded_leakage_columns": [
+    "delivery_mode",
+    "baby_condition",
+    "baby_sex",
+    "birth_weight_grams",
+    "apgar_score",
+    "admission_reason"
+  ],
+  "identifier_excluded_from_features": "patient_id",
+  "model_features": [
+    "mother_age_years",
+    "parity",
+    "gravida",
+    "anc_visits",
+    "gestational_age_weeks"
+  ],
+  "model_ready_rows": 609
+}

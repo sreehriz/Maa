@@ -1,11 +1,11 @@
 /**
  * Official platform user roles.
- * ADMIN is reserved for Phase 5 (Medical Officer / District Admin portal)
- * and MUST NOT be surfaced in the current login UI.
+ * SUPERVISOR logs in via the ASHA Worker Portal using supervisor* IDs
+ * (e.g., supervisor001, supervisor002) and gains cluster oversight views.
  */
-export type UserRole = 'MOTHER' | 'ASHA_WORKER' | 'ADMIN';
+export type UserRole = 'MOTHER' | 'ASHA_WORKER' | 'SUPERVISOR' | 'ADMIN';
 
-export type ActivePortalRole = Exclude<UserRole, 'ADMIN'>;
+export type ActivePortalRole = 'MOTHER' | 'ASHA_WORKER';
 
 export type SupportedLanguage = 'en' | 'hi';
 

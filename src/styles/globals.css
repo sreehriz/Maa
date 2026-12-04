@@ -1,23 +1,43 @@
 @import "tailwindcss";
 
-:root {
+:root,
+[data-theme="dark"] {
+  --bg-canvas: #212121;
+  --bg-auth-canvas: #212121;
+  --bg-sidebar: #171717;
+  --bg-surface: #2A2A2A;
+  --bg-surface-inner: #171717;
+  --bg-surface-hover: #323232;
+  --text-primary: #ECECEC;
+  --text-muted: #9B9B9B;
+  --border-subtle: rgba(255, 255, 255, 0.11);
+  --focus-ring: #ECECEC;
+
   --pastel-pink-hex: #FFCED8;
   --blush-rose-hex: #FFDDDD;
   --warm-cream-hex: #FFF4DE;
   --soft-peach-hex: #FFE8C4;
 
-  --pastel-pink-rgb: 255, 206, 216;
-  --blush-rose-rgb: 255, 221, 221;
-  --warm-cream-rgb: 255, 244, 222;
-  --soft-peach-rgb: 255, 232, 196;
+  --font-heading-stack: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-body-stack: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display-stack: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
 
+[data-theme="light"] {
+  --bg-canvas: #FFF4DE;
+  --bg-auth-canvas: #FFFFFF;
+  --bg-sidebar: #FFF4DE;
+  --bg-surface: #FFFFFF;
+  --bg-surface-inner: rgba(255, 244, 222, 0.55);
+  --bg-surface-hover: rgba(255, 221, 221, 0.45);
   --text-primary: #49383D;
-  --text-secondary: #806D70;
-  --border-soft: #EADBD2;
-  --white: #FFFFFF;
+  --text-muted: #806D70;
+  --border-subtle: #EADBD2;
+  --focus-ring: #49383D;
 
-  --font-serif-stack: 'Libre Baskerville', Georgia, Cambria, 'Times New Roman', Times, serif;
-  --font-sans-stack: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-heading-stack: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-body-stack: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display-stack: 'Libre Baskerville', Georgia, Cambria, 'Times New Roman', Times, serif;
 }
 
 @theme {
@@ -25,27 +45,16 @@
   --color-blush-rose: #FFDDDD;
   --color-warm-cream: #FFF4DE;
   --color-soft-peach: #FFE8C4;
-
-  --color-ink-primary: #49383D;
-  --color-ink-secondary: #806D70;
-  --color-border-soft: #EADBD2;
-
-  --font-serif: 'Libre Baskerville', Georgia, Cambria, 'Times New Roman', Times, serif;
-  --font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
-
-/*
- * Offline-First Self-Hosted Font Strategy:
- * Place Libre Baskerville & Inter .woff2 files in /src/assets/fonts/ and
- * uncomment @font-face declarations for completely air-gapped PWA builds.
- * Currently paired with system serif/sans fallbacks for zero-network resilience.
- */
 
 @layer base {
   html {
-    font-family: var(--font-sans-stack);
+    font-family: var(--font-body-stack);
+    font-size: 16px;
+    font-weight: 400;
+    line-height: 1.75;
     color: var(--text-primary);
-    background-color: var(--warm-cream-hex);
+    background-color: var(--bg-canvas);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     scroll-behavior: smooth;
@@ -54,14 +63,69 @@
   body {
     margin: 0;
     min-height: 100vh;
-    background-color: var(--warm-cream-hex);
+    font-family: var(--font-body-stack);
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.75;
+    background-color: var(--bg-canvas);
     color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
     overflow-x: hidden;
+    transition: background-color 240ms ease, color 200ms ease;
   }
 
-  h1, h2, h3, .font-editorial {
-    font-family: var(--font-serif-stack);
+  h1 {
+    font-family: var(--font-heading-stack);
+    color: var(--text-primary);
   }
+
+  h2,
+  h3 {
+    font-family: var(--font-heading-stack);
+    font-size: 1.1875rem;
+    font-weight: 600;
+    line-height: 1.4;
+    letter-spacing: 0;
+    color: var(--text-primary);
+  }
+
+  p {
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.75;
+  }
+
+  p + p,
+  p + ul,
+  p + ol,
+  ul + p,
+  ol + p {
+    margin-top: 1rem;
+  }
+
+  ul,
+  ol {
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.75;
+  }
+}
+
+.bullet-list > li + li {
+  margin-top: 6px;
+}
+
+.font-theme-heading {
+  font-family: var(--font-heading-stack);
+}
+
+.font-display-heading {
+  font-family: var(--font-display-stack);
+}
+
+.theme-transition {
+  transition: background-color 240ms ease, color 200ms ease, border-color 200ms ease, box-shadow 240ms ease;
 }
 
 @keyframes gentleFadeIn {
@@ -76,16 +140,15 @@
 }
 
 .animate-gentle-in {
-  animation: gentleFadeIn 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: gentleFadeIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Soft, accessible focus rings aligned with brand identity */
 .focus-brand:focus-visible {
-  outline: 2px solid #49383D;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
-/* Glassmorphic Portal Option & Button Highlight Shadow */
+/* Glassmorphic Portal Option & Button Highlight Shadow (Dual Theme) */
 .portal-option-shell {
   position: relative;
 }
@@ -94,15 +157,28 @@
   position: absolute;
   inset: 6px 4px -6px 4px;
   border-radius: 1.25rem;
-  filter: blur(20px);
-  opacity: 0.25;
+  filter: blur(22px);
+  opacity: 0.16;
   transform: scale(0.97);
   transition: opacity 280ms ease, transform 280ms ease, filter 280ms ease;
   pointer-events: none;
   z-index: 0;
 }
 
+[data-theme="light"] .portal-ambient-shadow {
+  opacity: 0.25;
+}
+
 .portal-ambient-shadow--mother {
+  background: radial-gradient(
+    85% 90% at 75% 80%,
+    rgba(255, 206, 216, 0.6) 0%,
+    rgba(255, 221, 221, 0.35) 55%,
+    rgba(255, 206, 216, 0.08) 100%
+  );
+}
+
+[data-theme="light"] .portal-ambient-shadow--mother {
   background: radial-gradient(
     85% 90% at 75% 80%,
     rgba(255, 206, 216, 0.95) 0%,
@@ -114,34 +190,59 @@
 .portal-ambient-shadow--asha {
   background: radial-gradient(
     85% 90% at 75% 80%,
+    rgba(255, 232, 196, 0.6) 0%,
+    rgba(255, 244, 222, 0.32) 55%,
+    rgba(255, 232, 196, 0.08) 100%
+  );
+}
+
+[data-theme="light"] .portal-ambient-shadow--asha {
+  background: radial-gradient(
+    85% 90% at 75% 80%,
     rgba(255, 232, 196, 0.98) 0%,
     rgba(255, 244, 222, 0.78) 55%,
     rgba(255, 221, 221, 0.28) 100%
   );
 }
 
-/* Subtle highlight on card hover */
 .portal-option-shell:hover .portal-ambient-shadow {
-  opacity: 0.55;
+  opacity: 0.45;
   transform: scale(0.99);
 }
 
-/* Stronger ambient shadow visual behind the option when cursor reaches the glassmorphic button */
 .portal-option-shell:has(.portal-cta:hover) .portal-ambient-shadow,
 .portal-option-shell:has(.portal-cta:focus-visible) .portal-ambient-shadow {
-  opacity: 1;
-  filter: blur(24px);
+  opacity: 0.85;
+  filter: blur(26px);
   transform: scale(1.03);
 }
 
+[data-theme="light"] .portal-option-shell:has(.portal-cta:hover) .portal-ambient-shadow,
+[data-theme="light"] .portal-option-shell:has(.portal-cta:focus-visible) .portal-ambient-shadow {
+  opacity: 1;
+}
+
 .portal-option-shell:has(.portal-cta:hover) .portal-glass-card {
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.18),
+    0 18px 40px rgba(0, 0, 0, 0.48);
+}
+
+[data-theme="light"] .portal-option-shell:has(.portal-cta:hover) .portal-glass-card {
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.95),
     0 16px 38px rgba(73, 56, 61, 0.09);
 }
 
 .portal-cta-mother:hover {
-  background-color: rgba(255, 206, 216, 0.85);
+  background-color: rgba(255, 206, 216, 0.28);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.3),
+    0 8px 24px rgba(255, 206, 216, 0.35);
+}
+
+[data-theme="light"] .portal-cta-mother:hover {
+  background-color: rgba(255, 206, 216, 0.88);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.95),
     0 8px 22px rgba(255, 206, 216, 0.75),
@@ -149,9 +250,34 @@
 }
 
 .portal-cta-asha:hover {
-  background-color: rgba(255, 232, 196, 0.88);
+  background-color: rgba(255, 232, 196, 0.28);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.3),
+    0 8px 24px rgba(255, 232, 196, 0.35);
+}
+
+[data-theme="light"] .portal-cta-asha:hover {
+  background-color: rgba(255, 232, 196, 0.9);
   box-shadow:
     inset 0 1px 1px rgba(255, 255, 255, 0.95),
     0 8px 22px rgba(255, 232, 196, 0.85),
     0 2px 8px rgba(73, 56, 61, 0.08);
+}
+
+/* Dark-mode editorial portrait: bottom-right aligned with blurred feathered edges & corners melting into dark canvas */
+.dark-portrait-vignette {
+  -webkit-mask-image: radial-gradient(
+    ellipse 78% 84% at 58% 62%,
+    rgba(0, 0, 0, 1) 46%,
+    rgba(0, 0, 0, 0.72) 68%,
+    rgba(0, 0, 0, 0.22) 86%,
+    transparent 98%
+  );
+  mask-image: radial-gradient(
+    ellipse 78% 84% at 58% 62%,
+    rgba(0, 0, 0, 1) 46%,
+    rgba(0, 0, 0, 0.72) 68%,
+    rgba(0, 0, 0, 0.22) 86%,
+    transparent 98%
+  );
 }

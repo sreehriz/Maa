@@ -1,0 +1,36 @@
+Age,SystolicBP,DiastolicBP,BS,BodyTemp,HeartRate,distinct_label_count,labels,rows
+12,90,60,7.5,102.0,66,2,low risk | mid risk,2
+12,95,60,6.9,98.0,65,2,low risk | mid risk,2
+13,90,65,7.5,101.0,80,2,high risk | low risk,2
+15,120,80,7.5,98.0,70,2,low risk | mid risk,2
+16,100,70,6.9,98.0,80,2,low risk | mid risk,2
+17,85,60,9.0,102.0,86,2,high risk | mid risk,2
+17,90,65,7.5,103.0,67,2,low risk | mid risk,2
+18,90,60,6.9,98.0,70,2,low risk | mid risk,2
+19,120,75,6.9,98.0,66,2,low risk | mid risk,2
+19,120,80,7.0,98.0,70,2,low risk | mid risk,2
+20,100,90,7.5,98.0,88,2,low risk | mid risk,2
+21,90,65,6.9,98.0,76,2,low risk | mid risk,2
+21,120,80,6.9,98.0,76,2,low risk | mid risk,2
+21,120,80,7.5,98.0,77,2,low risk | mid risk,2
+22,90,60,6.8,98.0,77,2,low risk | mid risk,2
+22,100,65,7.5,98.0,70,2,low risk | mid risk,2
+22,120,90,7.5,98.0,82,2,low risk | mid risk,2
+23,100,85,7.5,98.0,66,2,low risk | mid risk,2
+23,120,80,7.5,98.0,70,2,low risk | mid risk,2
+25,100,90,6.9,98.0,76,2,high risk | low risk,2
+25,120,100,6.8,98.0,60,2,low risk | mid risk,2
+28,90,60,7.5,98.0,82,2,low risk | mid risk,2
+28,120,90,6.9,98.0,70,2,low risk | mid risk,2
+31,120,60,6.1,98.0,76,2,low risk | mid risk,2
+35,120,60,6.1,98.0,76,2,low risk | mid risk,2
+35,120,80,6.9,98.0,80,2,high risk | low risk,2
+40,120,90,6.9,98.0,80,2,high risk | low risk,2
+40,120,95,11.0,98.0,80,2,high risk | mid risk,2
+42,130,80,18.0,98.0,70,2,high risk | mid risk,2
+48,120,80,11.0,98.0,88,3,high risk | low risk | mid risk,3
+49,120,90,7.5,98.0,77,2,low risk | mid risk,2
+50,130,100,16.0,98.0,75,2,high risk | mid risk,2
+55,110,85,6.9,98.0,88,2,high risk | low risk,2
+60,120,80,7.5,98.0,75,2,low risk | mid risk,2
+60,120,85,15.0,98.0,60,2,high risk | mid risk,2

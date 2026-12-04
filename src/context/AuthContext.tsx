@@ -1,5 +1,6 @@
 import { createContext, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { authService } from '@/services/authService';
+import { mlApiClient } from '@/services/mlApiClient';
 import type { AuthContextValue, AuthUser, SupportedLanguage } from '@/types/auth';
 
 export const AuthContext = createContext<AuthContextValue | null>(null);
@@ -25,6 +26,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setIsLoading(true);
     try {
       await authService.logout();
+      mlApiClient.clearSession();
       setUser(null);
     } finally {
       setIsLoading(false);

@@ -1,0 +1,249 @@
+{
+  "split_counts": {
+    "total_rows": 380,
+    "train_rows": 304,
+    "test_rows": 76,
+    "train_class_counts": {
+      "low risk": 162,
+      "mid risk": 61,
+      "high risk": 81
+    },
+    "test_class_counts": {
+      "low risk": 41,
+      "mid risk": 15,
+      "high risk": 20
+    }
+  },
+  "leakage_checks": {
+    "feature_tuple_overlap_train_vs_test": 0,
+    "full_row_overlap_train_vs_test": 0,
+    "internal_train_feature_duplicates": 0,
+    "internal_test_feature_duplicates": 0,
+    "saved_model_matches_recorded_test_cm": true
+  },
+  "test_set_ovr_high_risk": {
+    "Logistic Regression": {
+      "confusion_matrix": [
+        [
+          35,
+          4,
+          2
+        ],
+        [
+          10,
+          4,
+          1
+        ],
+        [
+          2,
+          3,
+          15
+        ]
+      ],
+      "tp_high_risk": 15,
+      "fp_high_risk": 3,
+      "tn_high_risk": 53,
+      "fn_high_risk": 5,
+      "test_accuracy": 0.7105,
+      "test_macro_f1": 0.6309,
+      "test_high_risk_recall": 0.75,
+      "test_high_risk_f1": 0.7895
+    },
+    "Decision Tree": {
+      "confusion_matrix": [
+        [
+          37,
+          4,
+          0
+        ],
+        [
+          9,
+          6,
+          0
+        ],
+        [
+          0,
+          3,
+          17
+        ]
+      ],
+      "tp_high_risk": 17,
+      "fp_high_risk": 0,
+      "tn_high_risk": 56,
+      "fn_high_risk": 3,
+      "test_accuracy": 0.7895,
+      "test_macro_f1": 0.7327,
+      "test_high_risk_recall": 0.85,
+      "test_high_risk_f1": 0.9189
+    },
+    "Random Forest": {
+      "confusion_matrix": [
+        [
+          34,
+          6,
+          1
+        ],
+        [
+          9,
+          6,
+          0
+        ],
+        [
+          0,
+          1,
+          19
+        ]
+      ],
+      "tp_high_risk": 19,
+      "fp_high_risk": 1,
+      "tn_high_risk": 55,
+      "fn_high_risk": 1,
+      "test_accuracy": 0.7763,
+      "test_macro_f1": 0.7294,
+      "test_high_risk_recall": 0.95,
+      "test_high_risk_f1": 0.95
+    }
+  },
+  "training_5fold_stratified_cv": {
+    "Logistic Regression": {
+      "best_params": {
+        "classifier__C": 10.0,
+        "classifier__class_weight": "balanced"
+      },
+      "accuracy_mean": 0.6481,
+      "accuracy_std": 0.0897,
+      "macro_f1_mean": 0.5962,
+      "macro_f1_std": 0.0903,
+      "high_risk_recall_mean": 0.5963,
+      "high_risk_recall_std": 0.1926,
+      "high_risk_f1_mean": 0.6452,
+      "high_risk_f1_std": 0.1352,
+      "per_fold": {
+        "accuracy": [
+          0.6393,
+          0.7541,
+          0.6557,
+          0.5082,
+          0.6833
+        ],
+        "macro_f1": [
+          0.5978,
+          0.7105,
+          0.6211,
+          0.4585,
+          0.593
+        ],
+        "high_risk_recall": [
+          0.5625,
+          0.8125,
+          0.625,
+          0.2941,
+          0.6875
+        ],
+        "high_risk_f1": [
+          0.6429,
+          0.7647,
+          0.7143,
+          0.4167,
+          0.6875
+        ]
+      },
+      "high_risk_recall_min": 0.2941,
+      "high_risk_recall_max": 0.8125
+    },
+    "Decision Tree": {
+      "best_params": {
+        "classifier__class_weight": "balanced",
+        "classifier__max_depth": 5,
+        "classifier__min_samples_leaf": 1
+      },
+      "accuracy_mean": 0.7402,
+      "accuracy_std": 0.0208,
+      "macro_f1_mean": 0.6779,
+      "macro_f1_std": 0.0381,
+      "high_risk_recall_mean": 0.7184,
+      "high_risk_recall_std": 0.1257,
+      "high_risk_f1_mean": 0.7559,
+      "high_risk_f1_std": 0.0601,
+      "per_fold": {
+        "accuracy": [
+          0.7213,
+          0.7705,
+          0.7377,
+          0.7213,
+          0.75
+        ],
+        "macro_f1": [
+          0.6564,
+          0.7005,
+          0.6577,
+          0.6413,
+          0.7335
+        ],
+        "high_risk_recall": [
+          0.6875,
+          0.875,
+          0.75,
+          0.5294,
+          0.75
+        ],
+        "high_risk_f1": [
+          0.7333,
+          0.7778,
+          0.7742,
+          0.6667,
+          0.8276
+        ]
+      },
+      "high_risk_recall_min": 0.5294,
+      "high_risk_recall_max": 0.875
+    },
+    "Random Forest": {
+      "best_params": {
+        "classifier__class_weight": "balanced",
+        "classifier__max_depth": 5,
+        "classifier__min_samples_leaf": 1
+      },
+      "accuracy_mean": 0.7601,
+      "accuracy_std": 0.0463,
+      "macro_f1_mean": 0.6898,
+      "macro_f1_std": 0.0725,
+      "high_risk_recall_mean": 0.7809,
+      "high_risk_recall_std": 0.1506,
+      "high_risk_f1_mean": 0.7745,
+      "high_risk_f1_std": 0.0816,
+      "per_fold": {
+        "accuracy": [
+          0.7705,
+          0.7049,
+          0.7869,
+          0.7213,
+          0.8167
+        ],
+        "macro_f1": [
+          0.7067,
+          0.5924,
+          0.7374,
+          0.6413,
+          0.7712
+        ],
+        "high_risk_recall": [
+          0.8125,
+          0.9375,
+          0.8125,
+          0.5294,
+          0.8125
+        ],
+        "high_risk_f1": [
+          0.8125,
+          0.7143,
+          0.8667,
+          0.6667,
+          0.8125
+        ]
+      },
+      "high_risk_recall_min": 0.5294,
+      "high_risk_recall_max": 0.9375
+    }
+  }
+}

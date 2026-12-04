@@ -1,0 +1,46 @@
+{
+  "dataset": "Maternal Health Risk Data Set.csv",
+  "sha256": "a1f7025719f84715096e0d1f95ae2e56b57809b9b15449e1836c96a7d976ae9b",
+  "raw_rows": 1014,
+  "raw_columns": [
+    "Age",
+    "SystolicBP",
+    "DiastolicBP",
+    "BS",
+    "BodyTemp",
+    "HeartRate",
+    "RiskLevel"
+  ],
+  "missing_values": 0,
+  "exact_duplicates_removed": 562,
+  "dedup_rows": 452,
+  "raw_target_counts": {
+    "low risk": 406,
+    "mid risk": 336,
+    "high risk": 272
+  },
+  "dedup_target_counts": {
+    "low risk": 234,
+    "high risk": 112,
+    "mid risk": 106
+  },
+  "raw_heart_rate_eq_7": 2,
+  "dedup_heart_rate_eq_7": 1,
+  "conflicting_feature_groups": 35,
+  "conflicting_rows_excluded": 71,
+  "provisional_clean_rows": 380,
+  "provisional_target_counts": {
+    "low risk": 203,
+    "high risk": 101,
+    "mid risk": 76
+  },
+  "model_features": [
+    "Age",
+    "SystolicBP",
+    "DiastolicBP",
+    "BS",
+    "BodyTemp",
+    "HeartRate"
+  ],
+  "limitation_note": "No patient_id exists in source CSV; removing 562 exact duplicate rows prevents train/test leakage across identical tuples, and excluding 71 conflicting rows + 1 HeartRate=7 anomaly prevents ambiguous/corrupt supervision, though repeated different visits from the same individual cannot be grouped without IDs."
+}

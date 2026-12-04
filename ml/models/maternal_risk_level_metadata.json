@@ -1,0 +1,727 @@
+{
+  "model_name": "maternal_risk_level_model",
+  "selected_algorithm": "Random Forest",
+  "selection_criterion": "Prioritizes 'high risk' Recall alongside Macro-F1 and Macro OvR ROC-AUC to prevent accuracy-only bias on imbalanced maternal risk tiers.",
+  "training_date_utc": "2026-12-04T19:54:34.684322+00:00",
+  "dataset_file": "Maternal Health Risk Data Set.csv",
+  "dataset_sha256": "a1f7025719f84715096e0d1f95ae2e56b57809b9b15449e1836c96a7d976ae9b",
+  "cleaning_audit": {
+    "dataset": "Maternal Health Risk Data Set.csv",
+    "sha256": "a1f7025719f84715096e0d1f95ae2e56b57809b9b15449e1836c96a7d976ae9b",
+    "raw_rows": 1014,
+    "raw_columns": [
+      "Age",
+      "SystolicBP",
+      "DiastolicBP",
+      "BS",
+      "BodyTemp",
+      "HeartRate",
+      "RiskLevel"
+    ],
+    "missing_values": 0,
+    "exact_duplicates_removed": 562,
+    "dedup_rows": 452,
+    "raw_target_counts": {
+      "low risk": 406,
+      "mid risk": 336,
+      "high risk": 272
+    },
+    "dedup_target_counts": {
+      "low risk": 234,
+      "high risk": 112,
+      "mid risk": 106
+    },
+    "raw_heart_rate_eq_7": 2,
+    "dedup_heart_rate_eq_7": 1,
+    "conflicting_feature_groups": 35,
+    "conflicting_rows_excluded": 71,
+    "provisional_clean_rows": 380,
+    "provisional_target_counts": {
+      "low risk": 203,
+      "high risk": 101,
+      "mid risk": 76
+    },
+    "model_features": [
+      "Age",
+      "SystolicBP",
+      "DiastolicBP",
+      "BS",
+      "BodyTemp",
+      "HeartRate"
+    ],
+    "limitation_note": "No patient_id exists in source CSV; removing 562 exact duplicate rows prevents train/test leakage across identical tuples, and excluding 71 conflicting rows + 1 HeartRate=7 anomaly prevents ambiguous/corrupt supervision, though repeated different visits from the same individual cannot be grouped without IDs."
+  },
+  "primary_dataset_rows": 380,
+  "primary_train_rows": 304,
+  "primary_test_rows": 76,
+  "random_state": 42,
+  "feature_names": [
+    "Age",
+    "SystolicBP",
+    "DiastolicBP",
+    "BS",
+    "BodyTemp",
+    "HeartRate"
+  ],
+  "target_column": "RiskLevel",
+  "target_classes": [
+    "high risk",
+    "low risk",
+    "mid risk"
+  ],
+  "preprocessing": "ColumnTransformer(SimpleImputer(median) + StandardScaler for LR / SimpleImputer(median) for Tree models)",
+  "test_metrics_selected_model": {
+    "best_params": {
+      "classifier__class_weight": "balanced",
+      "classifier__max_depth": 5,
+      "classifier__min_samples_leaf": 1
+    },
+    "cv_macro_f1": 0.6898,
+    "accuracy": 0.7763,
+    "macro_precision": 0.7341,
+    "macro_recall": 0.7264,
+    "macro_f1": 0.7294,
+    "weighted_f1": 0.7713,
+    "high_risk_precision": 0.95,
+    "high_risk_recall": 0.95,
+    "high_risk_f1": 0.95,
+    "mid_risk_f1": 0.4286,
+    "low_risk_f1": 0.8095,
+    "high_risk_false_negatives": 1,
+    "roc_auc_ovr_macro": 0.8857,
+    "confusion_matrix": {
+      "labels": [
+        "low risk",
+        "mid risk",
+        "high risk"
+      ],
+      "matrix": [
+        [
+          34,
+          6,
+          1
+        ],
+        [
+          9,
+          6,
+          0
+        ],
+        [
+          0,
+          1,
+          19
+        ]
+      ]
+    },
+    "classification_report": {
+      "low risk": {
+        "precision": 0.7906976744186046,
+        "recall": 0.8292682926829268,
+        "f1-score": 0.8095238095238095,
+        "support": 41.0
+      },
+      "mid risk": {
+        "precision": 0.46153846153846156,
+        "recall": 0.4,
+        "f1-score": 0.42857142857142855,
+        "support": 15.0
+      },
+      "high risk": {
+        "precision": 0.95,
+        "recall": 0.95,
+        "f1-score": 0.95,
+        "support": 20.0
+      },
+      "accuracy": 0.7763157894736842,
+      "macro avg": {
+        "precision": 0.7340787119856887,
+        "recall": 0.7264227642276423,
+        "f1-score": 0.7293650793650794,
+        "support": 76.0
+      },
+      "weighted avg": {
+        "precision": 0.7676537049242068,
+        "recall": 0.7763157894736842,
+        "f1-score": 0.7713032581453634,
+        "support": 76.0
+      }
+    },
+    "native_feature_importance": {
+      "Age": 0.0961,
+      "SystolicBP": 0.2636,
+      "DiastolicBP": 0.1049,
+      "BS": 0.3406,
+      "BodyTemp": 0.1089,
+      "HeartRate": 0.0859
+    },
+    "permutation_importance_mean": {
+      "Age": 0.0058,
+      "SystolicBP": 0.1014,
+      "DiastolicBP": 0.0226,
+      "BS": 0.1929,
+      "BodyTemp": 0.0816,
+      "HeartRate": -0.0234
+    }
+  },
+  "all_candidate_results": {
+    "Logistic Regression": {
+      "best_params": {
+        "classifier__C": 10.0,
+        "classifier__class_weight": "balanced"
+      },
+      "cv_macro_f1": 0.5962,
+      "accuracy": 0.7105,
+      "macro_precision": 0.6472,
+      "macro_recall": 0.6234,
+      "macro_f1": 0.6309,
+      "weighted_f1": 0.6976,
+      "high_risk_precision": 0.8333,
+      "high_risk_recall": 0.75,
+      "high_risk_f1": 0.7895,
+      "mid_risk_f1": 0.3077,
+      "low_risk_f1": 0.7955,
+      "high_risk_false_negatives": 5,
+      "roc_auc_ovr_macro": 0.8181,
+      "confusion_matrix": {
+        "labels": [
+          "low risk",
+          "mid risk",
+          "high risk"
+        ],
+        "matrix": [
+          [
+            35,
+            4,
+            2
+          ],
+          [
+            10,
+            4,
+            1
+          ],
+          [
+            2,
+            3,
+            15
+          ]
+        ]
+      },
+      "classification_report": {
+        "low risk": {
+          "precision": 0.7446808510638298,
+          "recall": 0.8536585365853658,
+          "f1-score": 0.7954545454545454,
+          "support": 41.0
+        },
+        "mid risk": {
+          "precision": 0.36363636363636365,
+          "recall": 0.26666666666666666,
+          "f1-score": 0.3076923076923077,
+          "support": 15.0
+        },
+        "high risk": {
+          "precision": 0.8333333333333334,
+          "recall": 0.75,
+          "f1-score": 0.7894736842105263,
+          "support": 20.0
+        },
+        "accuracy": 0.7105263157894737,
+        "macro avg": {
+          "precision": 0.6472168493445088,
+          "recall": 0.6234417344173442,
+          "f1-score": 0.6308735124524598,
+          "support": 76.0
+        },
+        "weighted avg": {
+          "precision": 0.6928043028266991,
+          "recall": 0.7105263157894737,
+          "f1-score": 0.697611771884625,
+          "support": 76.0
+        }
+      },
+      "native_feature_importance": {
+        "Age": -0.1251,
+        "SystolicBP": 0.4718,
+        "DiastolicBP": 0.1333,
+        "BS": 1.0494,
+        "BodyTemp": 0.5775,
+        "HeartRate": 0.1853
+      },
+      "permutation_importance_mean": {
+        "Age": 0.0097,
+        "SystolicBP": 0.1126,
+        "DiastolicBP": 0.0379,
+        "BS": 0.2032,
+        "BodyTemp": 0.0777,
+        "HeartRate": -0.0277
+      }
+    },
+    "Decision Tree": {
+      "best_params": {
+        "classifier__class_weight": "balanced",
+        "classifier__max_depth": 5,
+        "classifier__min_samples_leaf": 1
+      },
+      "cv_macro_f1": 0.6779,
+      "accuracy": 0.7895,
+      "macro_precision": 0.7553,
+      "macro_recall": 0.7175,
+      "macro_f1": 0.7327,
+      "weighted_f1": 0.7853,
+      "high_risk_precision": 1.0,
+      "high_risk_recall": 0.85,
+      "high_risk_f1": 0.9189,
+      "mid_risk_f1": 0.4286,
+      "low_risk_f1": 0.8506,
+      "high_risk_false_negatives": 3,
+      "roc_auc_ovr_macro": 0.8571,
+      "confusion_matrix": {
+        "labels": [
+          "low risk",
+          "mid risk",
+          "high risk"
+        ],
+        "matrix": [
+          [
+            37,
+            4,
+            0
+          ],
+          [
+            9,
+            6,
+            0
+          ],
+          [
+            0,
+            3,
+            17
+          ]
+        ]
+      },
+      "classification_report": {
+        "low risk": {
+          "precision": 0.8043478260869565,
+          "recall": 0.9024390243902439,
+          "f1-score": 0.8505747126436781,
+          "support": 41.0
+        },
+        "mid risk": {
+          "precision": 0.46153846153846156,
+          "recall": 0.4,
+          "f1-score": 0.42857142857142855,
+          "support": 15.0
+        },
+        "high risk": {
+          "precision": 1.0,
+          "recall": 0.85,
+          "f1-score": 0.918918918918919,
+          "support": 20.0
+        },
+        "accuracy": 0.7894736842105263,
+        "macro avg": {
+          "precision": 0.7552954292084727,
+          "recall": 0.7174796747967479,
+          "f1-score": 0.7326883533780085,
+          "support": 76.0
+        },
+        "weighted avg": {
+          "precision": 0.7881754972716071,
+          "recall": 0.7894736842105263,
+          "f1-score": 0.7852699082281659,
+          "support": 76.0
+        }
+      },
+      "native_feature_importance": {
+        "Age": 0.0789,
+        "SystolicBP": 0.2817,
+        "DiastolicBP": 0.0208,
+        "BS": 0.4607,
+        "BodyTemp": 0.1097,
+        "HeartRate": 0.0482
+      },
+      "permutation_importance_mean": {
+        "Age": 0.0174,
+        "SystolicBP": 0.1638,
+        "DiastolicBP": 0.0021,
+        "BS": 0.2183,
+        "BodyTemp": 0.0726,
+        "HeartRate": 0.0168
+      }
+    },
+    "Random Forest": {
+      "best_params": {
+        "classifier__class_weight": "balanced",
+        "classifier__max_depth": 5,
+        "classifier__min_samples_leaf": 1
+      },
+      "cv_macro_f1": 0.6898,
+      "accuracy": 0.7763,
+      "macro_precision": 0.7341,
+      "macro_recall": 0.7264,
+      "macro_f1": 0.7294,
+      "weighted_f1": 0.7713,
+      "high_risk_precision": 0.95,
+      "high_risk_recall": 0.95,
+      "high_risk_f1": 0.95,
+      "mid_risk_f1": 0.4286,
+      "low_risk_f1": 0.8095,
+      "high_risk_false_negatives": 1,
+      "roc_auc_ovr_macro": 0.8857,
+      "confusion_matrix": {
+        "labels": [
+          "low risk",
+          "mid risk",
+          "high risk"
+        ],
+        "matrix": [
+          [
+            34,
+            6,
+            1
+          ],
+          [
+            9,
+            6,
+            0
+          ],
+          [
+            0,
+            1,
+            19
+          ]
+        ]
+      },
+      "classification_report": {
+        "low risk": {
+          "precision": 0.7906976744186046,
+          "recall": 0.8292682926829268,
+          "f1-score": 0.8095238095238095,
+          "support": 41.0
+        },
+        "mid risk": {
+          "precision": 0.46153846153846156,
+          "recall": 0.4,
+          "f1-score": 0.42857142857142855,
+          "support": 15.0
+        },
+        "high risk": {
+          "precision": 0.95,
+          "recall": 0.95,
+          "f1-score": 0.95,
+          "support": 20.0
+        },
+        "accuracy": 0.7763157894736842,
+        "macro avg": {
+          "precision": 0.7340787119856887,
+          "recall": 0.7264227642276423,
+          "f1-score": 0.7293650793650794,
+          "support": 76.0
+        },
+        "weighted avg": {
+          "precision": 0.7676537049242068,
+          "recall": 0.7763157894736842,
+          "f1-score": 0.7713032581453634,
+          "support": 76.0
+        }
+      },
+      "native_feature_importance": {
+        "Age": 0.0961,
+        "SystolicBP": 0.2636,
+        "DiastolicBP": 0.1049,
+        "BS": 0.3406,
+        "BodyTemp": 0.1089,
+        "HeartRate": 0.0859
+      },
+      "permutation_importance_mean": {
+        "Age": 0.0058,
+        "SystolicBP": 0.1014,
+        "DiastolicBP": 0.0226,
+        "BS": 0.1929,
+        "BodyTemp": 0.0816,
+        "HeartRate": -0.0234
+      }
+    }
+  },
+  "sensitivity_analysis_452_dedup_rows": {
+    "Logistic Regression": {
+      "best_params": {
+        "classifier__C": 1.0,
+        "classifier__class_weight": "balanced"
+      },
+      "cv_macro_f1": 0.5591,
+      "accuracy": 0.5824,
+      "macro_precision": 0.569,
+      "macro_recall": 0.516,
+      "macro_f1": 0.5344,
+      "weighted_f1": 0.5887,
+      "high_risk_precision": 0.8125,
+      "high_risk_recall": 0.5652,
+      "high_risk_f1": 0.6667,
+      "mid_risk_f1": 0.2222,
+      "low_risk_f1": 0.7143,
+      "high_risk_false_negatives": 10,
+      "roc_auc_ovr_macro": 0.7363,
+      "confusion_matrix": {
+        "labels": [
+          "low risk",
+          "mid risk",
+          "high risk"
+        ],
+        "matrix": [
+          [
+            35,
+            12,
+            0
+          ],
+          [
+            13,
+            5,
+            3
+          ],
+          [
+            3,
+            7,
+            13
+          ]
+        ]
+      },
+      "classification_report": {
+        "low risk": {
+          "precision": 0.6862745098039216,
+          "recall": 0.7446808510638298,
+          "f1-score": 0.7142857142857143,
+          "support": 47.0
+        },
+        "mid risk": {
+          "precision": 0.20833333333333334,
+          "recall": 0.23809523809523808,
+          "f1-score": 0.2222222222222222,
+          "support": 21.0
+        },
+        "high risk": {
+          "precision": 0.8125,
+          "recall": 0.5652173913043478,
+          "f1-score": 0.6666666666666666,
+          "support": 23.0
+        },
+        "accuracy": 0.5824175824175825,
+        "macro avg": {
+          "precision": 0.5690359477124183,
+          "recall": 0.5159978268211386,
+          "f1-score": 0.5343915343915344,
+          "support": 91.0
+        },
+        "weighted avg": {
+          "precision": 0.6078835380305969,
+          "recall": 0.5824175824175825,
+          "f1-score": 0.5886970172684458,
+          "support": 91.0
+        }
+      },
+      "native_feature_importance": {
+        "Age": -0.2065,
+        "SystolicBP": 0.3545,
+        "DiastolicBP": 0.2021,
+        "BS": 1.0902,
+        "BodyTemp": 0.5641,
+        "HeartRate": 0.2237
+      },
+      "permutation_importance_mean": {
+        "Age": -0.0145,
+        "SystolicBP": 0.0448,
+        "DiastolicBP": -0.0057,
+        "BS": 0.0996,
+        "BodyTemp": 0.0459,
+        "HeartRate": 0.0082
+      }
+    },
+    "Decision Tree": {
+      "best_params": {
+        "classifier__class_weight": null,
+        "classifier__max_depth": 5,
+        "classifier__min_samples_leaf": 5
+      },
+      "cv_macro_f1": 0.6318,
+      "accuracy": 0.6923,
+      "macro_precision": 0.711,
+      "macro_recall": 0.5902,
+      "macro_f1": 0.5704,
+      "weighted_f1": 0.6325,
+      "high_risk_precision": 0.8095,
+      "high_risk_recall": 0.7391,
+      "high_risk_f1": 0.7727,
+      "mid_risk_f1": 0.1667,
+      "low_risk_f1": 0.7719,
+      "high_risk_false_negatives": 6,
+      "roc_auc_ovr_macro": 0.7757,
+      "confusion_matrix": {
+        "labels": [
+          "low risk",
+          "mid risk",
+          "high risk"
+        ],
+        "matrix": [
+          [
+            44,
+            1,
+            2
+          ],
+          [
+            17,
+            2,
+            2
+          ],
+          [
+            6,
+            0,
+            17
+          ]
+        ]
+      },
+      "classification_report": {
+        "low risk": {
+          "precision": 0.6567164179104478,
+          "recall": 0.9361702127659575,
+          "f1-score": 0.7719298245614035,
+          "support": 47.0
+        },
+        "mid risk": {
+          "precision": 0.6666666666666666,
+          "recall": 0.09523809523809523,
+          "f1-score": 0.16666666666666666,
+          "support": 21.0
+        },
+        "high risk": {
+          "precision": 0.8095238095238095,
+          "recall": 0.7391304347826086,
+          "f1-score": 0.7727272727272727,
+          "support": 23.0
+        },
+        "accuracy": 0.6923076923076923,
+        "macro avg": {
+          "precision": 0.710968964700308,
+          "recall": 0.5901795809288871,
+          "f1-score": 0.5704412546517809,
+          "support": 91.0
+        },
+        "weighted avg": {
+          "precision": 0.6976342775916337,
+          "recall": 0.6923076923076923,
+          "f1-score": 0.6324552640342114,
+          "support": 91.0
+        }
+      },
+      "native_feature_importance": {
+        "Age": 0.05,
+        "SystolicBP": 0.2481,
+        "DiastolicBP": 0.0253,
+        "BS": 0.5369,
+        "BodyTemp": 0.1345,
+        "HeartRate": 0.0052
+      },
+      "permutation_importance_mean": {
+        "Age": -0.0142,
+        "SystolicBP": 0.133,
+        "DiastolicBP": 0.0111,
+        "BS": 0.093,
+        "BodyTemp": 0.0176,
+        "HeartRate": 0.0006
+      }
+    },
+    "Random Forest": {
+      "best_params": {
+        "classifier__class_weight": "balanced",
+        "classifier__max_depth": 5,
+        "classifier__min_samples_leaf": 2
+      },
+      "cv_macro_f1": 0.6437,
+      "accuracy": 0.6923,
+      "macro_precision": 0.6349,
+      "macro_recall": 0.5916,
+      "macro_f1": 0.5872,
+      "weighted_f1": 0.6498,
+      "high_risk_precision": 0.8421,
+      "high_risk_recall": 0.6957,
+      "high_risk_f1": 0.7619,
+      "mid_risk_f1": 0.2069,
+      "low_risk_f1": 0.7928,
+      "high_risk_false_negatives": 7,
+      "roc_auc_ovr_macro": 0.7908,
+      "confusion_matrix": {
+        "labels": [
+          "low risk",
+          "mid risk",
+          "high risk"
+        ],
+        "matrix": [
+          [
+            44,
+            3,
+            0
+          ],
+          [
+            15,
+            3,
+            3
+          ],
+          [
+            5,
+            2,
+            16
+          ]
+        ]
+      },
+      "classification_report": {
+        "low risk": {
+          "precision": 0.6875,
+          "recall": 0.9361702127659575,
+          "f1-score": 0.7927927927927928,
+          "support": 47.0
+        },
+        "mid risk": {
+          "precision": 0.375,
+          "recall": 0.14285714285714285,
+          "f1-score": 0.20689655172413793,
+          "support": 21.0
+        },
+        "high risk": {
+          "precision": 0.8421052631578947,
+          "recall": 0.6956521739130435,
+          "f1-score": 0.7619047619047619,
+          "support": 23.0
+        },
+        "accuracy": 0.6923076923076923,
+        "macro avg": {
+          "precision": 0.6348684210526315,
+          "recall": 0.5915598431787146,
+          "f1-score": 0.5871980354738975,
+          "support": 91.0
+        },
+        "weighted avg": {
+          "precision": 0.6544606709080393,
+          "recall": 0.6923076923076923,
+          "f1-score": 0.6497791029810733,
+          "support": 91.0
+        }
+      },
+      "native_feature_importance": {
+        "Age": 0.1011,
+        "SystolicBP": 0.2543,
+        "DiastolicBP": 0.087,
+        "BS": 0.3865,
+        "BodyTemp": 0.1044,
+        "HeartRate": 0.0667
+      },
+      "permutation_importance_mean": {
+        "Age": -0.0247,
+        "SystolicBP": 0.1003,
+        "DiastolicBP": -0.0146,
+        "BS": 0.0922,
+        "BodyTemp": 0.0185,
+        "HeartRate": -0.0329
+      }
+    }
+  },
+  "clinical_safety_notice": "Experimental ML screening result \u2014 requires review by a qualified healthcare professional. Not a diagnostic tool."
+}

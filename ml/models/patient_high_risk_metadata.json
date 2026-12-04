@@ -1,0 +1,352 @@
+{
+  "model_name": "patient_high_risk_model",
+  "selected_algorithm": "Random Forest",
+  "selection_criterion": "Prioritizes high_risk='Yes' Recall, followed by Yes F1-score and ROC-AUC (avoiding accuracy-only bias).",
+  "training_date_utc": "2026-12-04T19:51:51.440710+00:00",
+  "dataset_file": "maternal_dataset.csv",
+  "dataset_sha256": "53ffa2755c4b3f64e695d6d34b107e04a5700d050e5a4ff9198a688e888c2018",
+  "total_rows": 609,
+  "train_rows": 487,
+  "test_rows": 122,
+  "random_state": 42,
+  "feature_names": [
+    "mother_age_years",
+    "parity",
+    "gravida",
+    "anc_visits",
+    "gestational_age_weeks"
+  ],
+  "excluded_features": [
+    "patient_id",
+    "delivery_mode",
+    "baby_condition",
+    "baby_sex",
+    "birth_weight_grams",
+    "apgar_score",
+    "admission_reason"
+  ],
+  "target_column": "high_risk",
+  "target_classes": [
+    "No",
+    "Yes"
+  ],
+  "preprocessing": "ColumnTransformer(SimpleImputer(median) + StandardScaler for LR / SimpleImputer(median) for Tree models)",
+  "test_metrics_selected_model": {
+    "best_params": {
+      "classifier__class_weight": null,
+      "classifier__max_depth": 10,
+      "classifier__min_samples_leaf": 1
+    },
+    "cv_mean_yes_f1": 0.9933,
+    "accuracy": 0.9918,
+    "precision_yes": 1.0,
+    "recall_yes": 0.9868,
+    "f1_yes": 0.9934,
+    "precision_no": 0.9787,
+    "recall_no": 1.0,
+    "f1_no": 0.9892,
+    "macro_f1": 0.9913,
+    "weighted_f1": 0.9918,
+    "roc_auc": 1.0,
+    "confusion_matrix": {
+      "labels": [
+        "No",
+        "Yes"
+      ],
+      "matrix": [
+        [
+          46,
+          0
+        ],
+        [
+          1,
+          75
+        ]
+      ],
+      "tn": 46,
+      "fp": 0,
+      "fn": 1,
+      "tp": 75
+    },
+    "classification_report": {
+      "No": {
+        "precision": 0.9787234042553191,
+        "recall": 1.0,
+        "f1-score": 0.989247311827957,
+        "support": 46.0
+      },
+      "Yes": {
+        "precision": 1.0,
+        "recall": 0.9868421052631579,
+        "f1-score": 0.9933774834437086,
+        "support": 76.0
+      },
+      "accuracy": 0.9918032786885246,
+      "macro avg": {
+        "precision": 0.9893617021276595,
+        "recall": 0.993421052631579,
+        "f1-score": 0.9913123976358328,
+        "support": 122.0
+      },
+      "weighted avg": {
+        "precision": 0.9919776770143006,
+        "recall": 0.9918032786885246,
+        "f1-score": 0.9918202056213761,
+        "support": 122.0
+      }
+    },
+    "native_feature_importance": {
+      "mother_age_years": 0.0408,
+      "parity": 0.0105,
+      "gravida": 0.0075,
+      "anc_visits": 0.9156,
+      "gestational_age_weeks": 0.0257
+    },
+    "permutation_importance_mean": {
+      "mother_age_years": 0.0096,
+      "parity": 0.0037,
+      "gravida": 0.0037,
+      "anc_visits": 0.3626,
+      "gestational_age_weeks": -0.003
+    }
+  },
+  "all_candidate_results": {
+    "Logistic Regression": {
+      "best_params": {
+        "classifier__C": 5.0,
+        "classifier__class_weight": null
+      },
+      "cv_mean_yes_f1": 0.9916,
+      "accuracy": 0.9836,
+      "precision_yes": 1.0,
+      "recall_yes": 0.9737,
+      "f1_yes": 0.9867,
+      "precision_no": 0.9583,
+      "recall_no": 1.0,
+      "f1_no": 0.9787,
+      "macro_f1": 0.9827,
+      "weighted_f1": 0.9837,
+      "roc_auc": 0.9823,
+      "confusion_matrix": {
+        "labels": [
+          "No",
+          "Yes"
+        ],
+        "matrix": [
+          [
+            46,
+            0
+          ],
+          [
+            2,
+            74
+          ]
+        ],
+        "tn": 46,
+        "fp": 0,
+        "fn": 2,
+        "tp": 74
+      },
+      "classification_report": {
+        "No": {
+          "precision": 0.9583333333333334,
+          "recall": 1.0,
+          "f1-score": 0.9787234042553191,
+          "support": 46.0
+        },
+        "Yes": {
+          "precision": 1.0,
+          "recall": 0.9736842105263158,
+          "f1-score": 0.9866666666666667,
+          "support": 76.0
+        },
+        "accuracy": 0.9836065573770492,
+        "macro avg": {
+          "precision": 0.9791666666666667,
+          "recall": 0.986842105263158,
+          "f1-score": 0.9826950354609929,
+          "support": 122.0
+        },
+        "weighted avg": {
+          "precision": 0.9842896174863389,
+          "recall": 0.9836065573770492,
+          "f1-score": 0.9836716660853388,
+          "support": 122.0
+        }
+      },
+      "native_feature_importance": {
+        "mother_age_years": 1.1795,
+        "parity": -0.8352,
+        "gravida": 0.091,
+        "anc_visits": -6.8358,
+        "gestational_age_weeks": -1.1241
+      },
+      "permutation_importance_mean": {
+        "mother_age_years": 0.0,
+        "parity": 0.0046,
+        "gravida": 0.0,
+        "anc_visits": 0.364,
+        "gestational_age_weeks": 0.0003
+      }
+    },
+    "Decision Tree": {
+      "best_params": {
+        "classifier__class_weight": "balanced",
+        "classifier__max_depth": 3,
+        "classifier__min_samples_leaf": 2
+      },
+      "cv_mean_yes_f1": 0.9916,
+      "accuracy": 0.9836,
+      "precision_yes": 1.0,
+      "recall_yes": 0.9737,
+      "f1_yes": 0.9867,
+      "precision_no": 0.9583,
+      "recall_no": 1.0,
+      "f1_no": 0.9787,
+      "macro_f1": 0.9827,
+      "weighted_f1": 0.9837,
+      "roc_auc": 0.9868,
+      "confusion_matrix": {
+        "labels": [
+          "No",
+          "Yes"
+        ],
+        "matrix": [
+          [
+            46,
+            0
+          ],
+          [
+            2,
+            74
+          ]
+        ],
+        "tn": 46,
+        "fp": 0,
+        "fn": 2,
+        "tp": 74
+      },
+      "classification_report": {
+        "No": {
+          "precision": 0.9583333333333334,
+          "recall": 1.0,
+          "f1-score": 0.9787234042553191,
+          "support": 46.0
+        },
+        "Yes": {
+          "precision": 1.0,
+          "recall": 0.9736842105263158,
+          "f1-score": 0.9866666666666667,
+          "support": 76.0
+        },
+        "accuracy": 0.9836065573770492,
+        "macro avg": {
+          "precision": 0.9791666666666667,
+          "recall": 0.986842105263158,
+          "f1-score": 0.9826950354609929,
+          "support": 122.0
+        },
+        "weighted avg": {
+          "precision": 0.9842896174863389,
+          "recall": 0.9836065573770492,
+          "f1-score": 0.9836716660853388,
+          "support": 122.0
+        }
+      },
+      "native_feature_importance": {
+        "mother_age_years": 0.0192,
+        "parity": 0.0,
+        "gravida": 0.0,
+        "anc_visits": 0.9612,
+        "gestational_age_weeks": 0.0196
+      },
+      "permutation_importance_mean": {
+        "mother_age_years": 0.0,
+        "parity": 0.0,
+        "gravida": 0.0,
+        "anc_visits": 0.3613,
+        "gestational_age_weeks": 0.0026
+      }
+    },
+    "Random Forest": {
+      "best_params": {
+        "classifier__class_weight": null,
+        "classifier__max_depth": 10,
+        "classifier__min_samples_leaf": 1
+      },
+      "cv_mean_yes_f1": 0.9933,
+      "accuracy": 0.9918,
+      "precision_yes": 1.0,
+      "recall_yes": 0.9868,
+      "f1_yes": 0.9934,
+      "precision_no": 0.9787,
+      "recall_no": 1.0,
+      "f1_no": 0.9892,
+      "macro_f1": 0.9913,
+      "weighted_f1": 0.9918,
+      "roc_auc": 1.0,
+      "confusion_matrix": {
+        "labels": [
+          "No",
+          "Yes"
+        ],
+        "matrix": [
+          [
+            46,
+            0
+          ],
+          [
+            1,
+            75
+          ]
+        ],
+        "tn": 46,
+        "fp": 0,
+        "fn": 1,
+        "tp": 75
+      },
+      "classification_report": {
+        "No": {
+          "precision": 0.9787234042553191,
+          "recall": 1.0,
+          "f1-score": 0.989247311827957,
+          "support": 46.0
+        },
+        "Yes": {
+          "precision": 1.0,
+          "recall": 0.9868421052631579,
+          "f1-score": 0.9933774834437086,
+          "support": 76.0
+        },
+        "accuracy": 0.9918032786885246,
+        "macro avg": {
+          "precision": 0.9893617021276595,
+          "recall": 0.993421052631579,
+          "f1-score": 0.9913123976358328,
+          "support": 122.0
+        },
+        "weighted avg": {
+          "precision": 0.9919776770143006,
+          "recall": 0.9918032786885246,
+          "f1-score": 0.9918202056213761,
+          "support": 122.0
+        }
+      },
+      "native_feature_importance": {
+        "mother_age_years": 0.0408,
+        "parity": 0.0105,
+        "gravida": 0.0075,
+        "anc_visits": 0.9156,
+        "gestational_age_weeks": 0.0257
+      },
+      "permutation_importance_mean": {
+        "mother_age_years": 0.0096,
+        "parity": 0.0037,
+        "gravida": 0.0037,
+        "anc_visits": 0.3626,
+        "gestational_age_weeks": -0.003
+      }
+    }
+  },
+  "clinical_safety_notice": "Experimental ML screening result \u2014 requires review by a qualified healthcare professional. Not a diagnostic tool."
+}
