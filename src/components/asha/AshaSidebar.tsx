@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { Logo } from '@/components/common/Logo';
+import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import type { AshaNavSection } from '@/types/asha';
 
@@ -70,16 +71,20 @@ export function AshaSidebar({
   isLoggingOut = false,
   unreadCount = 0,
   unreadCommunityCount = 0,
-  isSupervisor = false,
-  workerId = '',
+  isSupervisor,
+  workerId,
   collapsed,
   onToggleCollapse,
   mobileOpen,
   onCloseMobile,
 }: AshaSidebarProps) {
+  const { user } = useAuth();
   const { isDark } = useTheme();
+  const effectiveIsSupervisor =
+    isSupervisor ?? (user?.role === 'SUPERVISOR' || user?.role === 'ADMIN');
+  const effectiveWorkerId = workerId || user?.identifier || '';
   const visibleNavItems = NAV_ITEMS.filter(
-    (item) => !item.supervisorOnly || isSupervisor
+    (item) => !item.supervisorOnly || effectiveIsSupervisor
   );
 
   function handleNavClick(section: AshaNavSection) {
@@ -149,7 +154,7 @@ export function AshaSidebar({
           </div>
 
           {/* Active Supervisor Role Badge in Sidebar */}
-          {isSupervisor && !isCollapsedDesktop && (
+          {effectiveIsSupervisor && !isCollapsedDesktop && (
             <div
               className={[
                 'rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-2 text-[12px]',
@@ -166,7 +171,7 @@ export function AshaSidebar({
                 <span>Supervisor</span>
               </span>
               <span className="font-mono text-[11px] opacity-85">
-                {workerId.toLowerCase()}
+                {effectiveWorkerId.toLowerCase()}
               </span>
             </div>
           )}

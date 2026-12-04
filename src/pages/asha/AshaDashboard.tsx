@@ -8,6 +8,7 @@ import { AshaHealthRecordsPanel } from '@/components/asha/AshaHealthRecordsPanel
 import { AshaNotificationsPanel } from '@/components/asha/AshaNotificationsPanel';
 import { AshaSidebar } from '@/components/asha/AshaSidebar';
 import { AshaStatCards } from '@/components/asha/AshaStatCards';
+import { AshaWorkersDirectoryPanel } from '@/components/asha/AshaWorkersDirectoryPanel';
 import { AssignedMothersTable } from '@/components/asha/AssignedMothersTable';
 import { FlaggedCasesPanel } from '@/components/asha/FlaggedCasesPanel';
 import { VisitsFollowUpsPanel } from '@/components/asha/VisitsFollowUpsPanel';
@@ -30,6 +31,7 @@ import { formatDisplayDate } from '@/utils/pregnancyCalculations';
 const VALID_SECTIONS: AshaNavSection[] = [
   'overview',
   'mothers',
+  'workers',
   'all-patients',
   'community',
   'visits',
@@ -45,6 +47,8 @@ export function AshaDashboard() {
   const {
     activeAshaId,
     activeWorker,
+    activeWorkersDirectory,
+    isSupervisorAuthorized,
     mothers,
     appointments,
     unreadCommunityCount,
@@ -66,6 +70,7 @@ export function AshaDashboard() {
       ? initialSectionParam
       : 'overview'
   );
+  const [selectedWorkerFilter, setSelectedWorkerFilter] = useState<string>('all');
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -195,6 +200,8 @@ export function AshaDashboard() {
         isLoggingOut={isLoading}
         unreadCount={unreadCount}
         unreadCommunityCount={unreadCommunityCount}
+        isSupervisor={isSupervisorAuthorized}
+        workerId={workerId}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
         mobileOpen={mobileMenuOpen}
@@ -208,6 +215,7 @@ export function AshaDashboard() {
           workerId={workerId}
           healthCentre={healthCentre}
           unreadCount={unreadCount}
+          isSupervisor={isSupervisorAuthorized}
           onOpenMobileMenu={() => setMobileMenuOpen(true)}
           onSelectSection={handleSectionChange}
         />
@@ -339,10 +347,24 @@ export function AshaDashboard() {
             </div>
           )}
 
+          {activeSection === 'workers' && (
+            <div className="space-y-6 animate-gentle-in">
+              <AshaWorkersDirectoryPanel
+                onBackToMyPatients={() => handleSectionChange('mothers')}
+                onViewWorkerPatients={(targetWorkerId) => {
+                  setSelectedWorkerFilter(targetWorkerId);
+                  handleSectionChange('all-patients');
+                }}
+              />
+            </div>
+          )}
+
           {activeSection === 'all-patients' && (
             <div className="space-y-6 animate-gentle-in">
               <AllPatientsPanel
                 onBackToMyPatients={() => handleSectionChange('mothers')}
+                preselectedWorkerId={selectedWorkerFilter}
+                onClearWorkerFilter={() => setSelectedWorkerFilter('all')}
               />
             </div>
           )}
@@ -408,7 +430,9 @@ export function AshaDashboard() {
                     {user?.displayName || ASHA_PROFILE_MOCK.fullName}
                   </h2>
                   <p className="text-[16px] font-normal leading-[1.75] text-[var(--text-muted)]">
-                    ASHA Worker Profile (Demonstration View)
+                    {isSupervisorAuthorized
+                      ? `Supervisor Profile (${activeWorkersDirectory.length} ASHA workers overseen)`
+                      : 'ASHA Worker Profile (Demonstration View)'}
                   </p>
                 </div>
               </div>
@@ -424,10 +448,10 @@ export function AshaDashboard() {
                 >
                   <dt className="flex items-center gap-1.5 text-[14px] leading-[1.43] text-[var(--text-muted)]">
                     <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>ASHA Worker ID</span>
+                    <span>{isSupervisorAuthorized ? 'Supervisor ID' : 'ASHA Worker ID'}</span>
                   </dt>
                   <dd className="mt-1 text-[16px] font-normal leading-[1.75] text-[var(--text-primary)]">
-                    {workerId}
+                    {isSupervisorAuthorized ? workerId.toLowerCase() : workerId}
                   </dd>
                 </div>
 

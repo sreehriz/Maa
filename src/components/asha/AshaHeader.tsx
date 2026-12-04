@@ -1,6 +1,7 @@
 import { BadgeCheck, Bell, Building2, Menu, ShieldCheck } from 'lucide-react';
 import { Logo } from '@/components/common/Logo';
 import { ThemeToggle } from '@/components/common/ThemeToggle';
+import { useAuth } from '@/hooks/useAuth';
 import { useTheme } from '@/hooks/useTheme';
 import type { AshaNavSection } from '@/types/asha';
 
@@ -21,11 +22,14 @@ export function AshaHeader({
   workerId,
   healthCentre,
   unreadCount,
-  isSupervisor = false,
+  isSupervisor,
   onOpenMobileMenu,
   onSelectSection,
 }: AshaHeaderProps) {
+  const { user } = useAuth();
   const { isDark } = useTheme();
+  const effectiveIsSupervisor =
+    isSupervisor ?? (user?.role === 'SUPERVISOR' || user?.role === 'ADMIN');
 
   return (
     <header
@@ -123,7 +127,7 @@ export function AshaHeader({
 
           {/* Role + Worker ID + Health Centre Badges */}
           <div className="flex flex-wrap items-center gap-2 text-[14px] leading-[1.43]">
-            {isSupervisor && (
+            {effectiveIsSupervisor && (
               <span
                 className={[
                   'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 font-semibold',
@@ -147,8 +151,8 @@ export function AshaHeader({
             >
               <BadgeCheck className="h-3.5 w-3.5" aria-hidden="true" />
               <span>
-                {isSupervisor ? 'Supervisor ID' : 'ASHA Worker ID'}:{' '}
-                {isSupervisor ? workerId.toLowerCase() : workerId}
+                {effectiveIsSupervisor ? 'Supervisor ID' : 'ASHA Worker ID'}:{' '}
+                {effectiveIsSupervisor ? workerId.toLowerCase() : workerId}
               </span>
             </span>
 

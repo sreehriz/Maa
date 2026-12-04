@@ -66,27 +66,28 @@ By default, **ASHA Community** works out-of-the-box across same-origin localhost
 
 ## 3. ASHA Worker Portal — Complete Feature Guide
 
-### 3.1 Signing In as an ASHA Worker
+### 3.1 Signing In as an ASHA Worker or Supervisor
 1. Open `/` and select **Continue as ASHA Worker** (or visit `/login/asha`).
-2. Enter your **ASHA Worker ID** (for example `ASHA001` through `ASHA061`, or a worker's registered 10-digit mobile number).
+2. Enter your **ASHA Worker ID** (for example `ASHA001` through `ASHA061`, or a worker's registered 10-digit mobile number) **OR** a **Supervisor ID** prefixed with `supervisor` (e.g., `supervisor001`, `supervisor002`). The portal automatically detects the `SUPERVISOR` role from the `supervisor*` ID prefix without needing a separate login screen.
 3. Enter a **password** (minimum **6 characters** in the current development mock auth flow).
 4. Click **Sign In** to open `/asha/dashboard`.
 
-> **Access Boundary:** Regular ASHA workers can view and edit **only their assigned mothers** (e.g., `ASHA001` manages `P001`–`P010`; `ASHA004` manages `P031`–`P040`). Cross-ASHA directory (`All Patients`) operations are restricted to `SUPERVISOR` / `ADMIN` roles.
+> **Access Boundary:** Regular ASHA workers see only their assigned mothers (`ASHA001` → `P001`–`P010`). **Supervisors** display a **`Supervisor`** badge beside their ID in the header and sidebar, gain cluster-wide access across alerts, visits, community chat (`Supervisor` sender role), and unlock two supervisor-only sections: **ASHA Workers Directory** and **All Patients Directory**.
 
 ### 3.2 Dashboard Navigation Overview
-The collapsible left sidebar (`AshaSidebar`) provides 8 sections:
+The collapsible left sidebar (`AshaSidebar`) provides 7 standard ASHA sections plus 2 supervisor-only oversight directories:
 
 | Section | URL / Action | Purpose |
 | :--- | :--- | :--- |
 | **Overview** | `?section=overview` | Live patient/visit/follow-up KPI cards and quick patient access |
-| **My Patients** | `?section=mothers` | Searchable, filterable table of your assigned mothers + **Register Mother** CTA |
-| **All Patients** | `?section=all-patients` | Cross-ASHA directory (restricted to Supervisor/Admin authorization) |
-| **ASHA Community** | `?section=community` | Persistent real-time coordination chat room for ASHA workers |
+| **My Patients** | `?section=mothers` | Searchable, filterable table of assigned mothers + **Register Mother** CTA |
+| **ASHA Workers Directory** *(Supervisor only)* | `?section=workers` | Cluster overview of ASHA workers, wards, caseloads, high-risk counts, and one-click filter into All Patients |
+| **All Patients Directory** *(Supervisor only)* | `?section=all-patients` | Progressive 3-level drill-down directory across all assigned mothers |
+| **ASHA Community** | `?section=community` | Persistent real-time coordination chat room for ASHA workers & supervisors |
 | **Visits & Follow-ups** | `?section=visits` | Upcoming/completed appointments and follow-up schedule tracking |
 | **Health Records** | `?section=records` | Chronological maternal measurement log across assigned visits |
 | **Notifications** | `?section=notifications` | Priority care alerts and follow-up reminders |
-| **My Profile** | `?section=profile` | Your ASHA worker cluster, ID, mobile number, and health centre details |
+| **My Profile** | `?section=profile` | Your ASHA worker or Supervisor cluster profile |
 
 ### 3.3 Overview & Assigned Mothers Roster (`My Patients`)
 - **Live Stat Cards:** Displays Total Mothers assigned to you, Active Pregnancies, Upcoming Visits, and Follow-ups Pending (with high-risk flagged counts).
@@ -139,10 +140,14 @@ Open **ASHA Community** from the sidebar:
 - **Members Drawer:** Click **Members** to inspect the ASHA workers roster, villages, and patient counts.
 - **Privacy Guardrail:** Share general coordination updates only—never post patient names, phone numbers, or private clinical details.
 
-### 3.9 Visits & Follow-ups, Health Records, Notifications & All Patients
+### 3.9 Visits & Follow-ups, Health Records & Supervisor Oversight Directories
 - **Visits & Follow-ups:** Track scheduled appointments and update completion/missed status.
 - **Health Records:** Browse chronological vital measurement logs recorded across your patients.
-- **All Patients:** Restricted cross-ASHA directory visible only when signed in with `SUPERVISOR` or `ADMIN` authorization (allows reassigning a patient between ASHA workers with full assignment audit logging).
+- **ASHA Workers Directory *(Supervisor only)*:** Lists registered ASHA workers (`ASHA001`–`ASHA061`) with ward/centre, total active patients, high-risk case count, sorting controls, and a one-click **Filter All Patients** action.
+- **All Patients Directory *(Supervisor only)*:** Structured 3-level progressive flow:
+  1. **Level 1 (Overview & Search):** Summary KPIs (*Total Patients*, *High-Risk Cases*, *Upcoming Check-ups*, *Active ASHA Workers*), real-time search bar, quick risk pills (`All`, `High Risk`, `Moderate`, `Normal`, `Due Soon`), and List / Group-by-ASHA view toggle.
+  2. **Level 2 (Scan-Friendly Summary Cards):** Compact paginated cards showing Patient Name & ID, Risk Status Badge, Gestational Week/Stage, Assigned ASHA Worker, and Next Visit Date.
+  3. **Level 3 (Slide-Over Detail Drawer):** Clicking any patient opens a tabbed drawer (*Overview & Vitals*, *Antenatal Visit History*, *Assigned ASHA Worker & Notes* with patient reassignment, and *Alerts & Reminders*) without losing your search/filter position.
 
 ---
 
