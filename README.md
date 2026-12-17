@@ -17,11 +17,24 @@ This repository currently implements the Phase 1 authentication and brand founda
 
 ## Running Locally
 
-```bash
+```powershell
+# Frontend dev server
 npm install
 npm run dev
 npm run build
+
+# Full Agent + E2E Test Suite (offline, mocked LLM/STT/TTS defaults)
+python -m unittest discover -s agent/tests -v
 ```
+
+## Stage 3 Agentic AI, RAG, Multilingual & Voice Architecture
+
+See `agent/README.md` and specialized guides:
+- **LLM Setup & Runtime Validation:** `agent/LLM_PROVIDER_SETUP.md` (Gemini 2.5 Flash recommended OpenAI-compatible provider; `NullUnconfiguredLLMProvider` safe fallback without API keys)
+- **Approved Tool Registry:** `agent/TOOL_REGISTRY.md` (13 typed tools enforced by `ToolRegistry`, `PermissionGateway`, `AutonomyPolicyEngine`, and `ConfirmationPolicy`)
+- **Maternal Knowledge & Hybrid RAG:** `agent/KNOWLEDGE_AND_RAG.md` (strict `pending_review` vs clinician-`approved` governance)
+- **Multilingual & Voice Limitations:** `agent/LANGUAGE_SUPPORT.md` and `agent/VOICE_ARCHITECTURE.md` (English, Kannada, Malayalam, Hindi, Tulu; Tulu STT/TTS and offline cloud speech explicitly unverified/unavailable)
+- **Auth & Deployment Safety:** `agent/AUTH_AND_SECURITY.md` and `agent/.env.example` (never place server secrets in `VITE_*` variables)
 
 ## Offline Font Strategy
 

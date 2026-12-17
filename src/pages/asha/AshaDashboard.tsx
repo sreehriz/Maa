@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, ArrowLeft, BadgeCheck, Building2, Loader2, MapPin, Phone, RefreshCw, UserPlus } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AllPatientsPanel } from '@/components/asha/AllPatientsPanel';
+import { AssistantChatPanel } from '@/components/assistant/AssistantChatPanel';
 import { AshaCommunityPanel } from '@/components/asha/AshaCommunityPanel';
 import { AshaHeader } from '@/components/asha/AshaHeader';
 import { AshaHealthRecordsPanel } from '@/components/asha/AshaHealthRecordsPanel';
@@ -30,6 +31,7 @@ import { formatDisplayDate } from '@/utils/pregnancyCalculations';
 
 const VALID_SECTIONS: AshaNavSection[] = [
   'overview',
+  'assistant',
   'mothers',
   'workers',
   'all-patients',
@@ -338,6 +340,21 @@ export function AshaDashboard() {
                   <AshaNotificationsPanel notifications={ASHA_NOTIFICATIONS_MOCK} />
                 </div>
               </div>
+            </div>
+          )}
+
+          {activeSection === 'assistant' && (
+            <div className="animate-gentle-in">
+              <AssistantChatPanel
+                portal="asha"
+                actor={{
+                  role:
+                    user?.role === 'SUPERVISOR' || user?.role === 'ADMIN'
+                      ? user.role
+                      : 'ASHA_WORKER',
+                  actorId: workerId || user?.id || 'ASHA001',
+                }}
+              />
             </div>
           )}
 

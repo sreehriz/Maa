@@ -1,11 +1,9 @@
-"""Server-side patient assignment registry and development-only auth adapter.
+"""Server-side patient assignment registry, session security bridge, and dev-only auth adapter.
 
 SECURITY BOUNDARY NOTICE:
-The existing Mother frontend uses `MockAuthService` (`src/services/authService.ts`),
-which has no server-side password store or OTP gateway. Therefore, Phase 5B uses a
-clearly marked development-only HMAC token adapter (`POST /api/ml/dev-auth/session`)
-coupled with authoritative **server-side** ASHA-patient assignment lookup.
-Browser-supplied `assigned_patient_ids` lists are strictly rejected/ignored.
+`DevOnlyAuthAdapter` is strictly restricted to development mode (`MOTHER_ENV=development`).
+Production/staging deployments MUST use `OidcJwtAuthProvider` via `create_auth_provider_from_env()`
+and never expose development token minting endpoints.
 """
 
 from __future__ import annotations
@@ -17,12 +15,22 @@ import hmac
 import json
 import re
 import time
+import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from agent.app.auth.base_auth import (
+    AuthAuthenticationError,
+    AuthCapabilities,
+    AuthEnvironment,
+    AuthenticatedSessionContext,
+    AuthProvider,
+    IssuedTokenPair,
+)
+from agent.app.auth.session_manager import SessionSecurityManager
 from ml.api.config import (
     DEFAULT_ASHA_WORKER_COUNT,
     DEV_AUTH_SECRET,
@@ -35,6 +43,14 @@ _BEARER_SCHEME = HTTPBearer(auto_error=False)
 _PATIENT_ID_RE = re.compile(r"^P\d{3,}$", re.IGNORECASE)
 _ASHA_ID_RE = re.compile(r"^ASHA\d{3}$", re.IGNORECASE)
 _MOTHER_MOCK_RE = re.compile(r"^(P\d{3,}|mother-mock-\d{4})$", re.IGNORECASE)
+_SUPERVISOR_ID_RE = re.compile(r"^(SUP|SUPERVISOR|ADMIN)\d{0,4}$", re.IGNORECASE)
+
+_DEFAULT_SESSION_MANAGER = SessionSecurityManager()
+
+
+def get_default_session_manager() -> SessionSecurityManager:
+    """Return process-wide thread-safe SessionSecurityManager singleton."""
+    return _DEFAULT_SESSION_MANAGER
 
 
 class PatientAssignmentRegistry:
@@ -83,6 +99,12 @@ class PatientAssignmentRegistry:
         """Return server-authoritative assigned patient IDs for a worker."""
         return self._worker_to_patients.get(worker_id.strip().upper(), ())
 
+    def set_assigned_patients(self, worker_id: str, patient_ids: tuple[str, ...]) -> None:
+        """Update server assignment map dynamically cleanly (for revocation tests/sync)."""
+        self._worker_to_patients[worker_id.strip().upper()] = tuple(
+            p.strip().upper() for p in patient_ids
+        )
+
 
 def _b64url_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
@@ -102,18 +124,86 @@ def _sign_bytes(payload_b64: str, secret: str) -> str:
     return _b64url_encode(sig)
 
 
-class DevOnlyAuthAdapter:
-    """Issues and verifies HMAC-SHA256 development tokens for existing frontend sessions."""
+class DevOnlyAuthAdapter(AuthProvider):
+    """Issues and verifies development-only HMAC-SHA256 tokens with server session revocation."""
 
     def __init__(
         self,
         registry: PatientAssignmentRegistry,
         secret: str = DEV_AUTH_SECRET,
         ttl_seconds: int = DEV_AUTH_TOKEN_TTL_SECONDS,
+        session_manager: SessionSecurityManager | None = None,
+        environment: AuthEnvironment = "development",
+        clock: Callable[[], int] | None = None,
     ) -> None:
         self.registry = registry
         self.secret = secret
         self.ttl_seconds = ttl_seconds
+        self.session_manager = session_manager or get_default_session_manager()
+        self._environment = environment
+        self._clock = clock or (lambda: int(time.time()))
+
+    def capabilities(self) -> AuthCapabilities:
+        return AuthCapabilities(
+            provider_name="dev_only_hmac",
+            environment=self._environment,
+            configured=True,
+            is_production_provider=False,
+            production_idp_integrated=False,
+            dev_session_endpoint_enabled=(self._environment == "development"),
+            supports_refresh_tokens=True,
+        )
+
+    def allows_dev_session_endpoint(self) -> bool:
+        return self._environment == "development"
+
+    def _mint_for_actor(
+        self,
+        *,
+        role: ActorRole,
+        resolved_id: str,
+        session_id: str,
+        role_version: int,
+        refresh_token: str | None,
+        refresh_ttl_seconds: int,
+    ) -> IssuedTokenPair:
+        now = self._clock()
+        exp = now + self.ttl_seconds
+        claims = {
+            "role": role,
+            "actor_id": resolved_id,
+            "jti": session_id,
+            "rv": role_version,
+            "iat": now,
+            "exp": exp,
+            "dev_only": True,
+        }
+        payload_b64 = _b64url_encode(
+            json.dumps(claims, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        )
+        sig_b64 = _sign_bytes(payload_b64, self.secret)
+        assigned_count = (
+            len(self.registry.get_assigned_patients(resolved_id))
+            if role == "ASHA_WORKER"
+            else 0
+        )
+        return IssuedTokenPair(
+            access_token=f"{payload_b64}.{sig_b64}",
+            token_type="bearer",
+            expires_in_seconds=self.ttl_seconds,
+            session_id=session_id,
+            role=role,
+            actor_id=resolved_id,
+            refresh_token=refresh_token,
+            refresh_expires_in_seconds=refresh_ttl_seconds if refresh_token else None,
+            auth_provider="dev_only_hmac",
+            dev_only_auth_adapter=True,
+            server_assigned_patient_count=assigned_count,
+            security_notice=(
+                "Development-only auth adapter bridged to frontend MockAuthService. "
+                "Disabled automatically in staging/production; replace with verified OIDC/IdP before production."
+            ),
+        )
 
     def issue_session_token(
         self,
@@ -121,7 +211,13 @@ class DevOnlyAuthAdapter:
         role: ActorRole,
         actor_id: str,
     ) -> dict[str, Any]:
-        """Mint a signed dev token after validating actor identity shape against registry."""
+        """Mint a signed dev token + stateful session record after validating actor identity."""
+        if not self.allows_dev_session_endpoint():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Development session endpoint is disabled outside development environment.",
+            )
+
         clean_id = actor_id.strip()
         if not clean_id:
             raise HTTPException(
@@ -147,106 +243,175 @@ class DevOnlyAuthAdapter:
                 clean_id.upper() if _PATIENT_ID_RE.match(clean_id) else clean_id
             )
         else:
-            # SUPERVISOR / ADMIN reserved roles
-            resolved_id = clean_id.upper()
+            normalized_sup = clean_id.upper()
+            if not _SUPERVISOR_ID_RE.match(normalized_sup):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Unrecognized Supervisor identifier; supervisor access requires explicit authorization.",
+                )
+            resolved_id = normalized_sup
 
-        now = int(time.time())
-        exp = now + self.ttl_seconds
-        claims = {
-            "role": role,
-            "actor_id": resolved_id,
-            "iat": now,
-            "exp": exp,
-            "dev_only": True,
-        }
-        payload_b64 = _b64url_encode(
-            json.dumps(claims, separators=(",", ":"), sort_keys=True).encode("utf-8")
+        session_id = f"sess-{uuid.uuid4().hex[:12]}"
+        refresh_ttl = 86400
+        rec, refresh_token = self.session_manager.register_session(
+            session_id=session_id,
+            actor_id=resolved_id,
+            role=role,
+            ttl_seconds=self.ttl_seconds,
+            issue_refresh_token=True,
+            refresh_ttl_seconds=refresh_ttl,
         )
-        sig_b64 = _sign_bytes(payload_b64, self.secret)
-
-        assigned_count = (
-            len(self.registry.get_assigned_patients(resolved_id))
-            if role == "ASHA_WORKER"
-            else 0
+        pair = self._mint_for_actor(
+            role=role,
+            resolved_id=resolved_id,
+            session_id=session_id,
+            role_version=rec.role_version,
+            refresh_token=refresh_token,
+            refresh_ttl_seconds=refresh_ttl,
         )
-
         return {
-            "access_token": f"{payload_b64}.{sig_b64}",
-            "token_type": "bearer",
-            "expires_in_seconds": self.ttl_seconds,
-            "role": role,
-            "actor_id": resolved_id,
-            "server_assigned_patient_count": assigned_count,
-            "dev_only_auth_adapter": True,
-            "security_notice": (
-                "Development-only auth adapter bridged to frontend MockAuthService. "
-                "Replace with verified server credentials before production."
-            ),
+            "access_token": pair.access_token,
+            "token_type": pair.token_type,
+            "expires_in_seconds": pair.expires_in_seconds,
+            "refresh_token": pair.refresh_token,
+            "refresh_expires_in_seconds": pair.refresh_expires_in_seconds,
+            "session_id": pair.session_id,
+            "role": pair.role,
+            "actor_id": pair.actor_id,
+            "server_assigned_patient_count": pair.server_assigned_patient_count,
+            "auth_provider": pair.auth_provider,
+            "dev_only_auth_adapter": pair.dev_only_auth_adapter,
+            "security_notice": pair.security_notice,
         }
 
-    def resolve_actor_from_token(self, token: str) -> AccessActorContext:
-        """Verify HMAC signature and expiry, then resolve server-side assignments."""
+    def verify_access_token(self, token: str) -> AuthenticatedSessionContext:
+        """Verify HMAC signature, expiry, server revocation, and live assignments."""
         try:
             payload_b64, sig_b64 = token.split(".", 1)
         except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Malformed bearer token.",
-            ) from exc
+            raise AuthAuthenticationError("Malformed bearer token.") from exc
 
         expected_sig = _sign_bytes(payload_b64, self.secret)
         if not hmac.compare_digest(sig_b64, expected_sig):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid bearer token signature.",
-            )
+            raise AuthAuthenticationError("Invalid bearer token signature.")
 
         try:
             claims = json.loads(_b64url_decode(payload_b64).decode("utf-8"))
         except Exception as exc:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Corrupted bearer token payload.",
-            ) from exc
+            raise AuthAuthenticationError("Corrupted bearer token payload.") from exc
 
+        now = self._clock()
         exp = int(claims.get("exp", 0))
-        if int(time.time()) > exp:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Bearer token has expired.",
-            )
+        iat = int(claims.get("iat", 0))
+        if now > exp:
+            raise AuthAuthenticationError("Bearer token has expired.")
 
         role = claims.get("role")
         actor_id = str(claims.get("actor_id") or "").strip()
-        if role not in ("MOTHER", "ASHA_WORKER", "SUPERVISOR", "ADMIN") or not actor_id:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token claims are invalid.",
-            )
+        session_id = str(claims.get("jti") or "").strip()
+        if role not in ("MOTHER", "ASHA_WORKER", "SUPERVISOR", "ADMIN") or not actor_id or not session_id:
+            raise AuthAuthenticationError("Token claims are invalid or missing session identifier.")
+
+        token_rv = claims.get("rv")
+        parsed_rv = int(token_rv) if token_rv is not None else None
+        rec = self.session_manager.validate_session(
+            session_id=session_id,
+            expected_actor_id=actor_id,
+            expected_role=role,
+            token_role_version=parsed_rv,
+        )
 
         assigned_patients: tuple[str, ...] = ()
         if role == "ASHA_WORKER":
             assigned_patients = self.registry.get_assigned_patients(actor_id)
 
-        return AccessActorContext(
-            role=role,
-            actor_id=actor_id,
-            assigned_patient_ids=assigned_patients,
+        explicit_sup = (
+            role in ("SUPERVISOR", "ADMIN")
+            and bool(_SUPERVISOR_ID_RE.match(actor_id.upper()))
+        )
+
+        return AuthenticatedSessionContext(
+            actor=AccessActorContext(
+                role=role,
+                actor_id=actor_id,
+                assigned_patient_ids=assigned_patients,
+            ),
+            session_id=session_id,
+            auth_method="dev_only_hmac",
+            issued_at=iat,
+            expires_at=exp,
+            supervisor_explicitly_authorized=explicit_sup,
+            role_version=rec.role_version,
+        )
+
+    def resolve_actor_from_token(self, token: str) -> AccessActorContext:
+        """Backward-compatible actor resolver converting auth errors to HTTPException."""
+        try:
+            return self.verify_access_token(token).actor
+        except AuthAuthenticationError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
+
+    def revoke_session(self, session_id: str, actor_id: str | None = None) -> bool:
+        return self.session_manager.revoke_session(
+            session_id, actor_id=actor_id, reason="logout"
+        )
+
+    def revoke_all_actor_sessions(self, actor_id: str) -> int:
+        return self.session_manager.revoke_all_for_actor(
+            actor_id, reason="actor_revoked"
+        )
+
+    def refresh_session(self, refresh_token: str) -> IssuedTokenPair:
+        rec, new_refresh = self.session_manager.rotate_refresh_token(
+            refresh_token,
+            new_access_ttl_seconds=self.ttl_seconds,
+            refresh_ttl_seconds=86400,
+        )
+        return self._mint_for_actor(
+            role=rec.role,  # type: ignore[arg-type]
+            resolved_id=rec.actor_id,
+            session_id=rec.session_id,
+            role_version=rec.role_version,
+            refresh_token=new_refresh,
+            refresh_ttl_seconds=86400,
         )
 
 
-def make_current_actor_dependency(auth_adapter: DevOnlyAuthAdapter):
-    """Build a FastAPI dependency that strictly verifies Authorization: Bearer tokens."""
+def make_current_session_dependency(auth_provider: AuthProvider):
+    """Build a FastAPI dependency verifying Bearer tokens and returning full session context."""
 
-    def _get_current_actor(
+    def _get_current_session(
         credentials: HTTPAuthorizationCredentials | None = Depends(_BEARER_SCHEME),
-    ) -> AccessActorContext:
+    ) -> AuthenticatedSessionContext:
         if credentials is None or credentials.scheme.lower() != "bearer":
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Missing bearer authentication token.",
                 headers={"WWW-Authenticate": "Bearer"},
             )
-        return auth_adapter.resolve_actor_from_token(credentials.credentials)
+        try:
+            return auth_provider.verify_access_token(credentials.credentials)
+        except AuthAuthenticationError as exc:
+            raise HTTPException(
+                status_code=exc.status_code,
+                detail=str(exc),
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from exc
+
+    return _get_current_session
+
+
+def make_current_actor_dependency(auth_provider: AuthProvider):
+    """Build a FastAPI dependency returning strictly server-verified AccessActorContext."""
+    get_session = make_current_session_dependency(auth_provider)
+
+    def _get_current_actor(
+        session_ctx: AuthenticatedSessionContext = Depends(get_session),
+    ) -> AccessActorContext:
+        return session_ctx.actor
 
     return _get_current_actor

@@ -10,6 +10,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   ShieldCheck,
+  Sparkles,
   User,
   UserCog,
   Users,
@@ -44,6 +45,7 @@ interface NavItemConfig {
 
 const NAV_ITEMS: NavItemConfig[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'assistant', label: 'AI Assistant', icon: Sparkles },
   { id: 'mothers', label: 'My Patients', icon: Users },
   {
     id: 'workers',

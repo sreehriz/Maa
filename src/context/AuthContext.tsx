@@ -1,5 +1,6 @@
 import { createContext, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { authService } from '@/services/authService';
+import { assistantApiClient } from '@/services/assistantApiClient';
 import { mlApiClient } from '@/services/mlApiClient';
 import type { AuthContextValue, AuthUser, SupportedLanguage } from '@/types/auth';
 
@@ -25,6 +26,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const logout = useCallback(async () => {
     setIsLoading(true);
     try {
+      await assistantApiClient.logoutServerSession();
       await authService.logout();
       mlApiClient.clearSession();
       setUser(null);

@@ -1,5 +1,6 @@
 export type MotherNavSection =
   | 'overview'
+  | 'assistant'
   | 'pregnancy'
   | 'records'
   | 'appointments'

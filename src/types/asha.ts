@@ -1,5 +1,6 @@
 export type AshaNavSection =
   | 'overview'
+  | 'assistant'
   | 'mothers'
   | 'workers'
   | 'all-patients'

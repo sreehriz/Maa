@@ -1,0 +1,35 @@
+[
+  {
+    "source_id": "mother-app-guide-v1",
+    "title": "MOTHER Application Features Overview",
+    "category": "app_feature",
+    "approved_by": "MOTHER Engineering Documentation",
+    "version": "1.0",
+    "language": "en",
+    "keywords": ["app", "feature", "portal", "appointments", "reminder", "asha", "offline", "community", "help"],
+    "content": "In MOTHER, mothers can view their pregnancy overview, scheduled appointments, recorded health metrics, and assigned ASHA worker contact details using the mobile number recorded by their ASHA worker. ASHA workers can manage assigned mothers, record antenatal visits, coordinate via ASHA Community chat, and run research-only screening support when online.",
+    "is_placeholder_pending_clinical_approval": false
+  },
+  {
+    "source_id": "mother-glossary-anc-v1",
+    "title": "What Antenatal Care (ANC) Means in MOTHER",
+    "category": "app_feature",
+    "approved_by": "MOTHER Terminology & App Guide",
+    "version": "1.0",
+    "language": "en",
+    "keywords": ["anc", "antenatal", "checkup", "visit", "pregnancy", "meaning", "mean", "understand"],
+    "content": "ANC stands for Antenatal Care—regular pregnancy checkups carried out by your ASHA worker, ANM, or clinic team to monitor maternal wellbeing, record routine weight and blood pressure, discuss healthy nutrition, and check for warning signs. In MOTHER, the Antenatal Visits section records those routine checkups for your reference.",
+    "is_placeholder_pending_clinical_approval": false
+  },
+  {
+    "source_id": "mother-glossary-edd-v1",
+    "title": "What Expected Delivery Date (EDD) Means in MOTHER",
+    "category": "app_feature",
+    "approved_by": "MOTHER Terminology & App Guide",
+    "version": "1.0",
+    "language": "en",
+    "keywords": ["edd", "expected", "delivery", "due", "date", "meaning", "understand"],
+    "content": "EDD stands for Expected Delivery Date—the estimated date around which childbirth is expected, recorded by your healthcare provider or ASHA worker during registration. Only your clinician or ASHA worker updates official delivery dates.",
+    "is_placeholder_pending_clinical_approval": false
+  }
+]

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { LoadingButton } from '@/components/common/LoadingButton';
+import { AssistantChatPanel } from '@/components/assistant/AssistantChatPanel';
 import { AppointmentCard } from '@/components/mother/AppointmentCard';
 import { AshaContactCard } from '@/components/mother/AshaContactCard';
 import { HealthMetricCard } from '@/components/mother/HealthMetricCard';
@@ -504,6 +505,15 @@ export function MotherDashboard() {
                       <ReminderList reminders={REMINDERS_MOCK} />
                     </div>
                   </div>
+                </div>
+              )}
+
+              {activeSection === 'assistant' && (
+                <div className="animate-gentle-in">
+                  <AssistantChatPanel
+                    portal="mother"
+                    actor={{ role: 'MOTHER', actorId: profile.motherId }}
+                  />
                 </div>
               )}
 

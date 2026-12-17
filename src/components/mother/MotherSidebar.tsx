@@ -7,6 +7,7 @@ import {
   HeartHandshake,
   LayoutDashboard,
   LogOut,
+  Sparkles,
   User,
   X,
 } from 'lucide-react';
@@ -32,6 +33,7 @@ interface NavItemConfig {
 
 const NAV_ITEMS: NavItemConfig[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'assistant', label: 'AI Assistant', icon: Sparkles },
   { id: 'pregnancy', label: 'My Pregnancy', icon: Heart },
   { id: 'records', label: 'Health Records', icon: FileText },
   { id: 'appointments', label: 'Appointments', icon: Calendar },

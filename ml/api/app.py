@@ -6,7 +6,7 @@ import logging
 import time
 from typing import Any, Callable
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -129,6 +129,7 @@ def create_app(
     *,
     service_registry: MlServiceRegistry | None = None,
     assignment_registry: PatientAssignmentRegistry | None = None,
+    auth_provider: Any | None = None,
 ) -> FastAPI:
     """Create the configured Mother Phase 5B FastAPI application."""
     app = FastAPI(
@@ -149,8 +150,16 @@ def create_app(
     )
 
     registry = assignment_registry or PatientAssignmentRegistry()
-    auth_adapter = DevOnlyAuthAdapter(registry=registry)
-    get_current_actor = make_current_actor_dependency(auth_adapter)
+    if auth_provider is not None:
+        active_auth = auth_provider
+    else:
+        try:
+            from agent.app.auth.auth_factory import create_auth_provider_from_env
+
+            active_auth = create_auth_provider_from_env(assignment_registry=registry)
+        except ImportError:
+            active_auth = DevOnlyAuthAdapter(registry=registry)
+    get_current_actor = make_current_actor_dependency(active_auth)
     ml_services = service_registry or MlServiceRegistry()
 
     @app.middleware("http")
@@ -172,13 +181,14 @@ def create_app(
         """Sanitized service readiness status."""
         service_states = ml_services.status_summary()
         all_ready = all(state == "ready" for state in service_states.values())
+        auth_caps = active_auth.capabilities()
         return {
             "status": "ok" if all_ready else "degraded",
             "services": service_states,
             "experimental_flag": True,
             "clinically_validated": False,
             "validation_status": EXPERIMENTAL_STATUS,
-            "auth_mode": "dev_only_hmac_adapter",
+            "auth_mode": auth_caps.provider_name,
         }
 
     @app.get("/api/ml/models")
@@ -206,8 +216,15 @@ def create_app(
 
     @app.post("/api/ml/dev-auth/session")
     def create_dev_session(body: DevSessionRequest) -> dict[str, Any]:
-        """Development-only bearer token adapter bridged to MockAuthService sessions."""
-        return auth_adapter.issue_session_token(
+        """Development-only bearer token adapter; disabled in non-development deployments."""
+        if not active_auth.allows_dev_session_endpoint() or not hasattr(
+            active_auth, "issue_session_token"
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Development authentication endpoint is disabled outside development mode.",
+            )
+        return active_auth.issue_session_token(
             role=body.role,
             actor_id=body.actor_id,
         )
@@ -239,6 +256,21 @@ def create_app(
             body=body,
             actor=actor,
         )
+
+    # Mount Stage 1-2.5 MOTHER Agent Assistant & Session Security routes cleanly on same server
+    try:
+        from agent.app.api.assistant_routes import build_assistant_router
+        from agent.app.api.auth_routes import build_auth_router
+
+        app.include_router(build_auth_router(active_auth))
+        app.include_router(
+            build_assistant_router(
+                assignment_registry=registry,
+                auth_provider=active_auth,
+            )
+        )
+    except ImportError:
+        pass
 
     return app
 
