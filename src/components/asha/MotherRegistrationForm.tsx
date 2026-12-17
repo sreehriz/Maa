@@ -1030,6 +1030,7 @@ export function MotherRegistrationForm({
 
           {step < 4 ? (
             <LoadingButton
+              key="reg-next-step-btn"
               variant="asha"
               onClick={handleNextStep}
               icon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
@@ -1038,6 +1039,7 @@ export function MotherRegistrationForm({
             </LoadingButton>
           ) : (
             <LoadingButton
+              key="reg-confirm-submit-btn"
               type="submit"
               variant="asha"
               isLoading={isSubmitting}

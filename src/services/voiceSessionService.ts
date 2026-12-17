@@ -30,6 +30,19 @@ export interface VoiceAvailabilitySummary {
   reason?: string;
 }
 
+export type SpeechPlaybackRate = 0.85 | 1.0 | 1.15;
+
+export function selectMatchingBrowserVoice<T extends { lang: string }>(
+  voices: readonly T[],
+  locale: string
+): T | null {
+  const clean = locale.toLowerCase();
+  const base = clean.split('-')[0];
+  const exact = voices.find((v) => v.lang.toLowerCase() === clean);
+  if (exact) return exact;
+  return voices.find((v) => v.lang.toLowerCase().startsWith(`${base}-`) || v.lang.toLowerCase() === base) ?? null;
+}
+
 export function resolveSpeechLocale(code: AssistantLanguageCode): string | null {
   return BCP47_BY_LANGUAGE[code] ?? null;
 }

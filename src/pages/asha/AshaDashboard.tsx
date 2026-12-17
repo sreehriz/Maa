@@ -13,6 +13,7 @@ import { AshaWorkersDirectoryPanel } from '@/components/asha/AshaWorkersDirector
 import { AssignedMothersTable } from '@/components/asha/AssignedMothersTable';
 import { FlaggedCasesPanel } from '@/components/asha/FlaggedCasesPanel';
 import { VisitsFollowUpsPanel } from '@/components/asha/VisitsFollowUpsPanel';
+import { ClinicalGovernancePanel } from '@/components/governance/ClinicalGovernancePanel';
 import { LoadingButton } from '@/components/common/LoadingButton';
 import {
   ASHA_NOTIFICATIONS_MOCK,
@@ -35,6 +36,7 @@ const VALID_SECTIONS: AshaNavSection[] = [
   'mothers',
   'workers',
   'all-patients',
+  'clinical-governance',
   'community',
   'visits',
   'records',
@@ -385,6 +387,18 @@ export function AshaDashboard() {
               />
             </div>
           )}
+
+          {activeSection === 'clinical-governance' &&
+            (user?.role === 'SUPERVISOR' || user?.role === 'ADMIN') && (
+              <div className="animate-gentle-in">
+                <ClinicalGovernancePanel
+                  actor={{
+                    role: user.role,
+                    actorId: workerId || user.id || 'SUPERVISOR001',
+                  }}
+                />
+              </div>
+            )}
 
           {activeSection === 'community' && (
             <div className="animate-gentle-in">

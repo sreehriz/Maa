@@ -1,6 +1,12 @@
-# MOTHER — Stage 2.3 Persistent Application Data Integration
+# MOTHER — Stage 2.3 & Stage 4.6 Persistent Data Integration & Offline Sync Architecture
 
-**Status:** Stage 2.3 Complete (unified `ApplicationDataAdapter` boundary, disk-backed SQLite persistence, offline sync & conflict detection, frontend Dexie adapter bridge, duplicate-submission prevention, and PII filtering).
+**Status:** Stage 2.3 Persistent Application Data + Stage 4.6 Manual Sync Queue (`OfflineSyncQueueManager` -> `POST /api/assistant/sync`) Verified
+
+## Sync Capability Distinction
+- **Local offline functionality:** Implemented & Tested (`MotherHealthcareDB` via Dexie.js + deterministic offline `DangerSignRouter`).
+- **Manually triggered sync:** Implemented & Tested (`OfflineSyncQueueManager.syncPendingManually` -> `/api/assistant/sync` -> `SqliteApplicationDataAdapter`).
+- **Automatic background sync:** Not implemented (explicit manual sync / reconnect button required).
+- **Live multi-device sync:** Not implemented (deferred to central multi-tenant cloud DB stage).
 
 ---
 

@@ -1,6 +1,6 @@
 # MOTHER — Agentic AI Foundation (`agent/`)
 
-**Status:** Stage 1 Foundation + Stage 2 Auth/UI + Stage 3.1–3.5 Agent Runtime, Tool Automation, Hybrid RAG Governance, Multilingual Intelligence & Voice Interface Implemented (`provider_not_configured` cleanly until server LLM/STT/TTS credentials are explicitly provisioned).
+**Status:** Stage 1 Foundation + Stage 2 Auth/UI + Stage 3 AI/Tools/RAG/Multilingual/Voice + Stage 4 Integration, Security Hardening, Offline Sync & UAT Implemented (`provider_not_configured` unless `agent/.env` is passed via `npm run dev:all` / `--env-file`; live Gemini `200 OK` response, external OIDC IdP, WHO/MoHFW clinician sign-off, and native Tulu QA remain external blockers).
 
 ## Overview
 

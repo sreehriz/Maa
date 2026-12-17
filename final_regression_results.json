@@ -1,0 +1,79 @@
+{
+  "stage": "4.7",
+  "executed_at_utc": "2026-12-17T19:53:16.235Z",
+  "live_gemini_enabled": true,
+  "backend_health": {
+    "status": "ready",
+    "llm_provider": "gemini",
+    "llm_model": "gemini-2.5-flash",
+    "llm_configured": true,
+    "auth_mode": "dev_only_hmac"
+  },
+  "browser_matrix": [
+    {
+      "browser": "Desktop Chromium",
+      "exit_code": 0,
+      "status": "PASS",
+      "cases": [
+        {
+          "title": "Phase 1 & 5: ASHA registration, profile, ML prediction, community chat, offline/reload & repeated-interaction stability",
+          "status": "PASS",
+          "duration_ms": 10860,
+          "error": null
+        },
+        {
+          "title": "Phase 1, 3, 4 & 5: Mother Portal, Supervisor 609-Patient Directory & Clinical Review, Mobile/Tablet & Accessibility",
+          "status": "PASS",
+          "duration_ms": 26275,
+          "error": null
+        },
+        {
+          "title": "Phase 2 (Gated Live Gemini AI Workflows): Continuity, Tools, RBAC, Out-of-Scope, Multilingual & Escalation",
+          "status": "PASS",
+          "duration_ms": 51484,
+          "error": null
+        }
+      ],
+      "captured_telemetry": [
+        "{\"domContentLoadedMs\":1001,\"loadEventMs\":1006,\"ttfbMs\":4,\"domNodesInitial\":783,\"usedHeapInitialBytes\":8918031,\"domNodesAfterLoops\":244,\"usedHeapAfterBytes\":13927488}",
+        "{\"a11yAudit\":{\"hasMain\":true,\"hasH1OrH2\":true,\"unlabeledInputs\":0,\"visibleButtonCount\":21,\"undersizedButtonsCount\":0,\"undersizedSample\":[],\"headingColor\":\"rgb(236, 236, 236)\"},\"directory609FilterMs\":26}"
+      ]
+    },
+    {
+      "browser": "Desktop Microsoft Edge",
+      "exit_code": 0,
+      "status": "PASS",
+      "cases": [
+        {
+          "title": "Phase 1, 3, 4 & 5: Mother Portal, Supervisor 609-Patient Directory & Clinical Review, Mobile/Tablet & Accessibility",
+          "status": "PASS",
+          "duration_ms": 10721,
+          "error": null
+        }
+      ],
+      "captured_telemetry": [
+        "{\"a11yAudit\":{\"hasMain\":true,\"hasH1OrH2\":true,\"unlabeledInputs\":0,\"visibleButtonCount\":21,\"undersizedButtonsCount\":0,\"undersizedSample\":[],\"headingColor\":\"rgb(236, 236, 236)\"},\"directory609FilterMs\":31}"
+      ]
+    },
+    {
+      "browser": "Desktop Google Chrome",
+      "exit_code": 0,
+      "status": "PASS",
+      "cases": [
+        {
+          "title": "Phase 1, 3, 4 & 5: Mother Portal, Supervisor 609-Patient Directory & Clinical Review, Mobile/Tablet & Accessibility",
+          "status": "PASS",
+          "duration_ms": 9885,
+          "error": null
+        }
+      ],
+      "captured_telemetry": [
+        "{\"a11yAudit\":{\"hasMain\":true,\"hasH1OrH2\":true,\"unlabeledInputs\":0,\"visibleButtonCount\":21,\"undersizedButtonsCount\":0,\"undersizedSample\":[],\"headingColor\":\"rgb(236, 236, 236)\"},\"directory609FilterMs\":31}"
+      ]
+    }
+  ],
+  "physical_android_device_hardware": {
+    "status": "BLOCKED",
+    "reason": "No physical Android hardware or ADB device connected; Android mobile verified via Chromium 390x844 mobile layout emulation."
+  }
+}

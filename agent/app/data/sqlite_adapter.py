@@ -880,11 +880,23 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
 
         for item in visits:
             try:
+                if actor.role == "MOTHER":
+                    raise DataAccessDeniedError(
+                        "Mother accounts cannot sync clinical antenatal visit records."
+                    )
+                with self._lock:
+                    pat_row = self._fetch_patient_row(item.patient_id.strip().upper())
+                clean_pid = self.authorize_patient_access(
+                    actor=actor,
+                    patient_id=item.patient_id,
+                    supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+                    record_assigned_asha_id=str(pat_row["assigned_asha_id"]) if pat_row else None,
+                )
                 if item.idempotency_key:
                     with self._lock:
                         existing = self._conn.execute(
-                            "SELECT visit_id FROM antenatal_visits WHERE idempotency_key = ?",
-                            (item.idempotency_key,),
+                            "SELECT visit_id FROM antenatal_visits WHERE idempotency_key = ? AND patient_id = ?",
+                            (item.idempotency_key, clean_pid),
                         ).fetchone()
                     if existing is not None:
                         synced_count += 1
@@ -900,8 +912,6 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
                         )
                         continue
 
-                with self._lock:
-                    pat_row = self._fetch_patient_row(item.patient_id.strip().upper())
                 if pat_row is not None:
                     server_ver = int(pat_row["version"])
                     server_ts = str(pat_row["updated_at_utc"])
@@ -959,11 +969,19 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
 
         for rem in reminders:
             try:
+                with self._lock:
+                    pat_row_r = self._fetch_patient_row(rem.patient_id.strip().upper())
+                clean_pid_r = self.authorize_patient_access(
+                    actor=actor,
+                    patient_id=rem.patient_id,
+                    supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+                    record_assigned_asha_id=str(pat_row_r["assigned_asha_id"]) if pat_row_r else None,
+                )
                 if rem.idempotency_key:
                     with self._lock:
                         existing_r = self._conn.execute(
-                            "SELECT reminder_id FROM reminders WHERE idempotency_key = ?",
-                            (rem.idempotency_key,),
+                            "SELECT reminder_id FROM reminders WHERE idempotency_key = ? AND patient_id = ?",
+                            (rem.idempotency_key, clean_pid_r),
                         ).fetchone()
                     if existing_r is not None:
                         synced_count += 1

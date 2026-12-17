@@ -176,6 +176,9 @@ export async function sendAssistantTurn(params: {
       text: response.reply_text,
       timestampIso: new Date().toISOString(),
       response,
+      ...(response.status === 'provider_unavailable' || response.status === 'error'
+        ? { retryableInputText: trimmed }
+        : {}),
     };
 
     const completedThread: StoredAssistantConversation = {

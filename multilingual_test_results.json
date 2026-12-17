@@ -1,0 +1,59 @@
+{
+  "stage": "4.4",
+  "executed_at_utc": "2026-12-17T19:20:05.478852+00:00",
+  "automated_suite_summary": {
+    "tests_run": 9,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "passed": true,
+    "duration_seconds": 0.563
+  },
+  "live_gemini_stt_verified_separately": {
+    "command": "python -m unittest agent.tests.test_agent_stage4_4_live_voice -v",
+    "tests_run": 1,
+    "passed": true,
+    "duration_seconds": 2.807,
+    "verified_languages_live_audio": [
+      "en"
+    ],
+    "tulu_blocked_live": true
+  },
+  "per_language_status": {
+    "en": {
+      "text_routing": "verified_live_and_mocked",
+      "stt": "live_gemini_tested_en_wav",
+      "tts": "browser_webspeech_and_mocked_http_cloud_unconfigured",
+      "human_native_qa": "dev_verified",
+      "production_ready": false
+    },
+    "kn": {
+      "text_routing": "live_gemini_probe_and_mocked",
+      "stt": "configured_gemini_multimodal_mock_tested_live_audio_not_tested",
+      "tts": "browser_webspeech_fallback_unverified_cloud_tts_unconfigured",
+      "human_native_qa": "pending",
+      "production_ready": false
+    },
+    "ml": {
+      "text_routing": "live_gemini_probe_and_mocked",
+      "stt": "configured_gemini_multimodal_mock_tested_live_audio_not_tested",
+      "tts": "browser_webspeech_fallback_unverified_cloud_tts_unconfigured",
+      "human_native_qa": "pending",
+      "production_ready": false
+    },
+    "hi": {
+      "text_routing": "live_gemini_probe_and_mocked",
+      "stt": "configured_gemini_multimodal_mock_tested_live_audio_not_tested",
+      "tts": "browser_webspeech_fallback_unverified_cloud_tts_unconfigured",
+      "human_native_qa": "pending",
+      "production_ready": false
+    },
+    "tcy": {
+      "text_routing": "routing_only_unverified_fluency",
+      "stt": "blocked_unverified",
+      "tts": "blocked_unverified",
+      "human_native_qa": "pending_native_tulu_speaker_evaluation",
+      "production_ready": false
+    }
+  }
+}

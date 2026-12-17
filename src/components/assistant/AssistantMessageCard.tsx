@@ -68,7 +68,7 @@ function renderStructuredActionSummary(action: AssistantActionRecord, isDark: bo
           ? 'Permission Denied'
           : action.status === 'blocked'
             ? 'Blocked by Policy'
-            : 'Validation Issue';
+            : 'Action Failed';
 
   const missingFields =
     result && Array.isArray(result.missing_fields)
@@ -186,6 +186,19 @@ export function AssistantMessageCard({
     resp?.status === 'escalated' || resp?.safety_flags.danger_sign_escalated;
   const isClarification = resp?.status === 'clarification_needed';
   const isDenied = resp?.status === 'denied';
+  const isUnavailable =
+    message.errorType === 'offline' ||
+    resp?.status === 'offline_unavailable' ||
+    resp?.status === 'provider_unavailable';
+  const isFailed =
+    Boolean(message.errorType && message.errorType !== 'offline') ||
+    resp?.status === 'error';
+  const isOutOfScope = resp?.status === 'out_of_scope';
+  const isCompletedAiOnly =
+    !isUser &&
+    resp?.status === 'completed' &&
+    (!resp.actions || resp.actions.length === 0) &&
+    !isEscalated;
   const awaitingConfirmation =
     resp?.status === 'awaiting_confirmation' &&
     Boolean(resp.confirmation_token) &&
@@ -267,6 +280,66 @@ export function AssistantMessageCard({
           >
             <ShieldAlert className="h-3 w-3" aria-hidden="true" />
             <span>Action restricted by policy</span>
+          </div>
+        )}
+
+        {isUnavailable && (
+          <div
+            className={[
+              'mb-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+              isDark
+                ? 'border-amber-400/35 bg-amber-500/15 text-amber-200'
+                : 'border-amber-300 bg-amber-50 text-amber-900',
+            ].join(' ')}
+          >
+            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+            <span>
+              {message.errorType === 'offline' || resp?.status === 'offline_unavailable'
+                ? 'Offline · Service Unavailable'
+                : 'AI Service Temporarily Unavailable'}
+            </span>
+          </div>
+        )}
+
+        {isFailed && (
+          <div
+            className={[
+              'mb-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+              isDark
+                ? 'border-rose-400/35 bg-rose-500/15 text-rose-200'
+                : 'border-[#e3a3ad] bg-[#FFDDDD] text-[#7c2937]',
+            ].join(' ')}
+          >
+            <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+            <span>Request Failed · No Changes Applied</span>
+          </div>
+        )}
+
+        {isOutOfScope && (
+          <div
+            className={[
+              'mb-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+              isDark
+                ? 'border-white/15 bg-[#171717] text-[#9B9B9B]'
+                : 'border-[#EADBD2] bg-[#FFF4DE] text-[#806D70]',
+            ].join(' ')}
+          >
+            <HelpCircle className="h-3 w-3" aria-hidden="true" />
+            <span>Out of Maternal Scope</span>
+          </div>
+        )}
+
+        {isCompletedAiOnly && (
+          <div
+            className={[
+              'mb-2 inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+              isDark
+                ? 'border-emerald-400/25 bg-emerald-500/10 text-emerald-200'
+                : 'border-emerald-200 bg-emerald-50 text-emerald-800',
+            ].join(' ')}
+          >
+            <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+            <span>AI Response Generated</span>
           </div>
         )}
 

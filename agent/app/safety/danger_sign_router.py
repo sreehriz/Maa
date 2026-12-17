@@ -33,6 +33,15 @@ _PRE_LLM_DANGER_PHRASES: tuple[tuple[str, str], ...] = (
     ("baby not moving", "reduced_fetal_movement"),
     ("baby stopped moving", "reduced_fetal_movement"),
     ("unconscious", "unconscious"),
+    ("severe headache", "severe_headache"),
+    ("high fever", "high_fever"),
+    ("sudden swelling", "sudden_swelling"),
+    ("swelling of face", "sudden_swelling"),
+    ("waters broke", "prelabor_rupture_of_membranes"),
+    ("water broke", "prelabor_rupture_of_membranes"),
+    ("leaking fluid", "prelabor_rupture_of_membranes"),
+    ("chest pain", "chest_pain"),
+    ("severe abdominal pain", "severe_abdominal_pain"),
 )
 
 _OFFLINE_FALLBACK_EXTRA_PHRASES: tuple[tuple[str, str], ...] = (

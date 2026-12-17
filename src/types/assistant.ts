@@ -92,6 +92,7 @@ export interface VoiceTranscribeResponse {
   transcript: string;
   language_code: string;
   confidence?: number | null;
+  is_code_switched?: boolean;
   requires_transcript_confirmation: boolean;
   uncertainty_reason?: string | null;
   urgent_danger_signs_detected: string[];

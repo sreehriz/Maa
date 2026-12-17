@@ -22,6 +22,7 @@ class PendingActionRecord:
     created_at_utc: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
+    expires_at_epoch: float = field(default_factory=lambda: time.time() + 600.0)
 
 
 @dataclass

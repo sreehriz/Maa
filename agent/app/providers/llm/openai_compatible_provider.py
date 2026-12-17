@@ -323,10 +323,16 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         }
         if expect_json:
             request_body["response_format"] = {"type": "json_object"}
+        if (
+            self._config.provider_name == "gemini"
+            and "2.5" in self._config.model_name
+        ):
+            request_body["reasoning_effort"] = "none"
 
         attempts = self._config.max_retries + 1
         last_error: ProviderRequestError | None = None
         stripped_response_format = False
+        stripped_reasoning_effort = False
 
         for attempt in range(attempts):
             try:
@@ -381,11 +387,30 @@ class OpenAICompatibleLLMProvider(LLMProvider):
                 request_body.pop("response_format", None)
                 continue
 
+            if (
+                not stripped_reasoning_effort
+                and "reasoning_effort" in request_body
+                and resp.status_code == 400
+                and "reasoning_effort" in resp.text.lower()
+            ):
+                stripped_reasoning_effort = True
+                request_body = dict(request_body)
+                request_body.pop("reasoning_effort", None)
+                continue
+
             mapped = self._map_http_status_error(resp)
             if resp.status_code in _RETRYABLE_STATUS_CODES and attempt + 1 < attempts:
                 last_error = mapped
                 if self._config.retry_backoff_seconds > 0:
-                    time.sleep(self._config.retry_backoff_seconds * (attempt + 1))
+                    delay = self._config.retry_backoff_seconds * (attempt + 1)
+                    if resp.status_code == 429:
+                        retry_after_raw = resp.headers.get("retry-after", "").strip()
+                        try:
+                            retry_after = float(retry_after_raw) if retry_after_raw else 0.0
+                        except ValueError:
+                            retry_after = 0.0
+                        delay = max(delay, min(max(retry_after, 4.0), 15.0))
+                    time.sleep(delay)
                 continue
             raise mapped
 

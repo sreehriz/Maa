@@ -168,6 +168,40 @@ def create_stt_provider_from_env(
     raw = env.get("MOTHER_STT_PROVIDER", "").strip().lower()
     if raw in ("", "none", "null", "unconfigured"):
         return NullUnconfiguredSTTProvider()
+    if raw == "gemini":
+        from agent.app.providers.speech_to_text.gemini_stt import (
+            GeminiMultimodalSTTProvider,
+            GeminiSTTConfig,
+        )
+
+        api_key = (
+            env.get("MOTHER_STT_API_KEY", "").strip()
+            or env.get("MOTHER_LLM_API_KEY", "").strip()
+            or env.get("GEMINI_API_KEY", "").strip()
+        )
+        if not api_key:
+            return NullUnconfiguredSTTProvider()
+        raw_base = env.get("MOTHER_STT_BASE_URL", "").strip()
+        base_url = (
+            raw_base
+            if raw_base and ("generativelanguage.googleapis.com" in raw_base or is_loopback_url(raw_base))
+            else "https://generativelanguage.googleapis.com/v1beta"
+        )
+        raw_model = env.get("MOTHER_STT_MODEL", "").strip()
+        model = (
+            raw_model
+            if raw_model and "gemini" in raw_model.lower()
+            else (env.get("MOTHER_LLM_MODEL", "").strip() or "gemini-2.5-flash")
+        )
+        return GeminiMultimodalSTTProvider(
+            GeminiSTTConfig(
+                model_name=model,
+                base_url=base_url,
+                api_key=SecretStr(api_key),
+                tulu_verified=env.get("MOTHER_STT_TULU_VERIFIED", "").lower() == "true",
+            ),
+            http_client=http_client,
+        )
     if raw in ("openai", "groq", "openai_compatible"):
         base_url = env.get("MOTHER_STT_BASE_URL", "").strip() or (
             "https://api.groq.com/openai/v1"

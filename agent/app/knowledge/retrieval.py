@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from abc import ABC, abstractmethod
+from datetime import datetime, timezone
 from pathlib import Path
 
 from agent.app.knowledge.embeddings import (
@@ -27,6 +28,42 @@ _DEFAULT_PENDING_CATALOG_PATH = (
 )
 
 _WORD_RE = re.compile(r"[A-Za-z0-9\u0900-\u097F\u0C80-\u0CFF\u0D00-\u0D7F]{3,}")
+_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "about",
+        "tell",
+        "what",
+        "when",
+        "where",
+        "which",
+        "how",
+        "can",
+        "could",
+        "would",
+        "should",
+        "you",
+        "your",
+        "are",
+        "was",
+        "were",
+        "this",
+        "that",
+        "from",
+        "into",
+        "have",
+        "has",
+        "does",
+        "did",
+        "know",
+        "need",
+        "explain",
+        "please",
+    }
+)
 
 
 class KnowledgeRetriever(ABC):
@@ -75,9 +112,17 @@ class ApprovedKnowledgeRepository(KnowledgeRetriever):
 
     def add_document(self, doc: ApprovedKnowledgeDocument) -> None:
         """Register and index a provenance-tracked document into hybrid chunks."""
+        self._documents = [d for d in self._documents if d.source_id != doc.source_id]
         self._documents.append(doc)
         self._chunks = [c for c in self._chunks if c.source_id != doc.source_id]
         self._chunks.extend(self._pipeline.build_chunks(doc))
+
+    def get_document(self, source_id: str) -> ApprovedKnowledgeDocument | None:
+        """Return one governance-tracked document by source_id if present."""
+        for doc in self._documents:
+            if doc.source_id == source_id:
+                return doc
+        return None
 
     def add_approved_document(self, doc: ApprovedKnowledgeDocument) -> None:
         """Backward-compatible Stage 1 method registering an approved document."""
@@ -98,8 +143,10 @@ class ApprovedKnowledgeRepository(KnowledgeRetriever):
         *,
         language_code: str = "en",
         category: str | None = None,
+        as_of_date: str | None = None,
     ) -> KnowledgeSearchResult:
-        tokens = set(_WORD_RE.findall(query.lower()))
+        raw_tokens = set(_WORD_RE.findall(query.lower()))
+        tokens = {tok for tok in raw_tokens if tok not in _STOPWORDS} or raw_tokens
         if not tokens:
             return KnowledgeSearchResult(
                 found=False,
@@ -110,28 +157,65 @@ class ApprovedKnowledgeRepository(KnowledgeRetriever):
                 ),
             )
 
+        today_iso = as_of_date or datetime.now(timezone.utc).date().isoformat()
         query_vec = self._embedder.embed_text(query)
         doc_by_id = {d.source_id: d for d in self._documents}
+        superseded_ids = {
+            d.supersedes_source_id
+            for d in self._documents
+            if d.review_status == "approved"
+            and not d.is_placeholder_pending_clinical_approval
+            and d.supersedes_source_id
+        }
         pending_matches = 0
+        expired_matches = 0
         scored_chunks: list[tuple[float, KnowledgeChunk]] = []
 
         for chunk in self._chunks:
             parent = doc_by_id.get(chunk.source_id)
             if parent is None:
                 continue
+            if chunk.source_id in superseded_ids or parent.review_status in (
+                "deprecated",
+                "rejected",
+                "withdrawn",
+            ):
+                continue
             if category and chunk.category != category:
                 continue
 
             haystack = f"{chunk.title} {' '.join(chunk.keywords)} {chunk.text}".lower()
             haystack_words = set(_WORD_RE.findall(haystack))
-            exact_hits = sum(
-                1 for tok in tokens if tok in haystack_words or tok in {kw.lower() for kw in chunk.keywords}
-            )
+            matched_exact = [
+                tok for tok in tokens if tok in haystack_words or tok in {kw.lower() for kw in chunk.keywords}
+            ]
+            exact_hits = len(matched_exact)
             substring_hits = sum(1 for tok in tokens if tok in haystack)
 
-            if parent.review_status != "approved" or parent.is_placeholder_pending_clinical_approval:
+            # Prevent generic single-word overlap (e.g. "care") from dragging app glossary into clinical queries
+            if (
+                parent.document_kind == "app_documentation"
+                and exact_hits <= 1
+                and matched_exact == ["care"]
+            ):
+                continue
+
+            missing_clinician_attestation = (
+                parent.document_kind == "clinical_protocol"
+                and not (parent.reviewed_by_clinician or "").strip()
+            )
+            if (
+                parent.review_status != "approved"
+                or parent.is_placeholder_pending_clinical_approval
+                or missing_clinician_attestation
+            ):
                 if exact_hits > 0:
                     pending_matches += 1
+                continue
+
+            if parent.review_due_date and parent.review_due_date < today_iso:
+                if exact_hits > 0:
+                    expired_matches += 1
                 continue
 
             if exact_hits == 0 and substring_hits == 0:
@@ -159,23 +243,30 @@ class ApprovedKnowledgeRepository(KnowledgeRetriever):
                 top_docs.append(parent)
 
         if not top_docs:
-            notice = (
-                "Matching maternal clinical guidelines are cataloged in pending_review status awaiting "
-                "qualified clinician approval before they can be used as clinical guidance. Please consult "
-                "your ASHA worker, ANM, or Primary Health Centre clinician."
-                if pending_matches > 0
-                else (
+            if expired_matches > 0 and pending_matches == 0:
+                notice = (
+                    "Matching guidance has passed its clinical review due date and is paused "
+                    "for re-verification. Please consult your ASHA worker, ANM, or PHC clinician."
+                )
+            elif pending_matches > 0:
+                notice = (
+                    "Matching maternal clinical guidelines are cataloged in pending_review status awaiting "
+                    "qualified clinician approval before they can be used as clinical guidance. Please consult "
+                    "your ASHA worker, ANM, or Primary Health Centre clinician."
+                )
+            else:
+                notice = (
                     "Reliable approved information for this question is not loaded in MOTHER's verified "
                     "knowledge base yet. Please consult your ASHA worker, ANM, or PHC clinician rather than "
                     "relying on unverified advice."
                 )
-            )
             return KnowledgeSearchResult(
                 found=False,
                 documents=[],
                 chunks=[],
                 unavailable_notice=notice,
                 pending_review_count=pending_matches,
+                expired_count=expired_matches,
             )
 
         return KnowledgeSearchResult(
@@ -183,4 +274,5 @@ class ApprovedKnowledgeRepository(KnowledgeRetriever):
             documents=top_docs,
             chunks=top_chunks,
             pending_review_count=pending_matches,
+            expired_count=expired_matches,
         )

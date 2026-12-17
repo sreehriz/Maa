@@ -59,6 +59,12 @@ const NAV_ITEMS: NavItemConfig[] = [
     icon: FolderLock,
     supervisorOnly: true,
   },
+  {
+    id: 'clinical-governance',
+    label: 'Clinical Review',
+    icon: ShieldCheck,
+    supervisorOnly: true,
+  },
   { id: 'community', label: 'ASHA Community', icon: MessageCircle },
   { id: 'visits', label: 'Visits & Follow-ups', icon: CalendarClock },
   { id: 'records', label: 'Health Records', icon: FileText },

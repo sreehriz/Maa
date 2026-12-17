@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   evaluateVoiceAvailability,
   resolveSpeechLocale,
+  selectMatchingBrowserVoice,
   transcriptContainsClinicalValues,
 } from '../../src/services/voiceSessionService.ts';
 import { MotherAssistantApiClient } from '../../src/services/assistantApiClient.ts';
@@ -92,4 +93,15 @@ test('04. MotherAssistantApiClient voice methods handle offline honestly without
   });
   assert.equal(sy.status, 'unavailable');
   assert.match(sy.error_detail ?? '', /offline/i);
+});
+
+test('05. Browser voice matching handles native locales and missing voice packs cleanly', () => {
+  const sampleVoices = [
+    { name: 'English India', lang: 'en-IN' },
+    { name: 'Hindi India', lang: 'hi-IN' },
+  ];
+  assert.equal(selectMatchingBrowserVoice(sampleVoices, 'en-IN')?.name, 'English India');
+  assert.equal(selectMatchingBrowserVoice(sampleVoices, 'hi-IN')?.name, 'Hindi India');
+  assert.equal(selectMatchingBrowserVoice(sampleVoices, 'kn-IN'), null);
+  assert.equal(selectMatchingBrowserVoice(sampleVoices, 'ml-IN'), null);
 });

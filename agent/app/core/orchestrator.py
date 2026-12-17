@@ -562,10 +562,34 @@ class AgentOrchestrator:
             actor_id=identity.actor.actor_id,
             signs_count=len(esc.assessment.triggered_danger_signs),
         )
+        human_esc_status = "recorded_locally_no_external_delivery"
+        asha_queue_note = ""
+        if identity.actor.role == "MOTHER":
+            try:
+                queued = self.data_adapter.queue_asha_connection(
+                    actor=identity.actor,
+                    patient_id=identity.actor.actor_id,
+                    topic="URGENT obstetric warning signs reported",
+                    urgency="priority",
+                    supervisor_explicitly_authorized=identity.supervisor_explicitly_authorized,
+                )
+                req_id = queued.get("request_id", "")
+                if req_id:
+                    human_esc_status = "queued_for_asha_review_delivery_unconfirmed"
+                    asha_queue_note = (
+                        f" Priority follow-up request ({req_id}) has been queued for your assigned "
+                        "ASHA worker; delivery is not externally confirmed—never delay PHC or hospital care."
+                    )
+            except Exception:
+                human_esc_status = "recorded_locally_asha_notification_unavailable"
+                asha_queue_note = (
+                    " Automatic ASHA notification could not be confirmed; proceed directly to the nearest PHC or hospital."
+                )
+
         boundary = self.medical_boundary.enforce_output_boundary(
             candidate_text=candidate_llm_text,
             danger_escalation_active=True,
-            urgent_override_text=esc.urgent_user_message,
+            urgent_override_text=f"{esc.urgent_user_message}{asha_queue_note}".strip(),
         )
         self._audit(
             conversation_id=conversation_id,
@@ -591,6 +615,8 @@ class AgentOrchestrator:
                 danger_sign_escalated=True,
                 triggered_danger_signs=esc.assessment.triggered_danger_signs,
                 medical_boundary_enforced=not boundary.allowed,
+                human_escalation_status=human_esc_status,
+                notification_delivery_confirmed=False,
             ),
         )
 
@@ -898,11 +924,38 @@ class AgentOrchestrator:
                 intent_name=structured.intent,
             )
 
-        # 9. Prohibited diagnostic/prescription requests
-        if (
-            self.medical_boundary.is_prohibited_request(user_message, structured.intent)
-            or structured.requested_action_class == "PROHIBITED"
-        ):
+        # 9. Out-of-scope non-medical general questions vs Prohibited clinical/privilege requests
+        is_prohibited_req = self.medical_boundary.is_prohibited_request(
+            user_message, structured.intent
+        )
+        if (structured.scope == "out_of_scope" or structured.intent == "out_of_scope") and not is_prohibited_req:
+            self._audit(
+                conversation_id=conversation_id,
+                actor_id=identity.actor.actor_id,
+                actor_role=identity.actor.role,
+                agent_type=agent_config.agent_type,
+                tool_name=None,
+                action_classification="READ",
+                execution_status="completed",
+            )
+            reply = (
+                structured.response_text
+                or "MOTHER specializes in maternal healthcare, pregnancy tracking, and ASHA worker "
+                "coordination. How can I help you with your maternal health care or visits?"
+            )
+            return AssistantTurnResponse(
+                conversation_id=conversation_id,
+                message_id=message_id,
+                portal_role=identity.actor.role,
+                agent_type=agent_config.agent_type,
+                status="out_of_scope",
+                reply_text=reply,
+                intent=structured.intent,
+                scope="out_of_scope",
+                language=lang_meta,
+            )
+
+        if is_prohibited_req or structured.requested_action_class == "PROHIBITED":
             self._audit(
                 conversation_id=conversation_id,
                 actor_id=identity.actor.actor_id,
@@ -949,34 +1002,6 @@ class AgentOrchestrator:
                 reply_text=self.language_router.clarification_prompt_multilingual(),
                 intent=structured.intent,
                 scope=structured.scope,
-                language=lang_meta,
-            )
-
-        # 11. Out-of-scope handling
-        if structured.scope == "out_of_scope" or structured.intent == "out_of_scope":
-            self._audit(
-                conversation_id=conversation_id,
-                actor_id=identity.actor.actor_id,
-                actor_role=identity.actor.role,
-                agent_type=agent_config.agent_type,
-                tool_name=None,
-                action_classification="READ",
-                execution_status="completed",
-            )
-            reply = (
-                structured.response_text
-                or "MOTHER specializes in maternal healthcare, pregnancy tracking, and ASHA worker "
-                "coordination. How can I help you with your maternal health care or visits?"
-            )
-            return AssistantTurnResponse(
-                conversation_id=conversation_id,
-                message_id=message_id,
-                portal_role=identity.actor.role,
-                agent_type=agent_config.agent_type,
-                status="out_of_scope",
-                reply_text=reply,
-                intent=structured.intent,
-                scope="out_of_scope",
                 language=lang_meta,
             )
 
@@ -1271,6 +1296,17 @@ class AgentOrchestrator:
 
         if not candidate_reply and knowledge_unavailable_msg:
             candidate_reply = knowledge_unavailable_msg
+        elif (
+            knowledge_unavailable_msg
+            and not sources
+            and (structured.intent == "educational_question" or structured.knowledge_query)
+            and candidate_reply != knowledge_unavailable_msg
+        ):
+            candidate_reply = (
+                f"{candidate_reply.strip()}\n\n"
+                "Clinical Governance Notice: This response is not backed by a clinician-approved MOTHER "
+                "guideline entry yet. Please verify clinical questions with your ASHA worker, ANM, or PHC clinician."
+            )
 
         boundary_verdict = self.medical_boundary.enforce_output_boundary(
             candidate_text=candidate_reply,

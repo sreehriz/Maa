@@ -42,7 +42,9 @@ import {
   blobToBase64,
   evaluateVoiceAvailability,
   resolveSpeechLocale,
+  selectMatchingBrowserVoice,
   transcriptContainsClinicalValues,
+  type SpeechPlaybackRate,
 } from '@/services/voiceSessionService';
 import type {
   AssistantActorIdentity,
@@ -78,12 +80,19 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
   const feedEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
-  // Stage 3.5 Ephemeral Voice State (explicit click to record; never continuous background recording)
+  // Stage 3.5 & 4.4 Ephemeral Voice State (explicit privacy consent & click-to-record)
   const [voiceCaps, setVoiceCaps] = useState<VoiceCapabilitiesResponse | null>(null);
   const [voiceState, setVoiceState] = useState<VoiceInteractionState>('idle');
   const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [voiceConsentAccepted, setVoiceConsentAccepted] = useState(false);
+  const [showVoiceConsentPrompt, setShowVoiceConsentPrompt] = useState(false);
+  const [speechRate, setSpeechRate] = useState<SpeechPlaybackRate>(1.0);
   const [transcriptPreview, setTranscriptPreview] = useState<string>('');
   const [transcriptWarning, setTranscriptWarning] = useState<string | null>(null);
+  const [transcriptConfidence, setTranscriptConfidence] = useState<number | null>(null);
+  const [transcriptDetectedLang, setTranscriptDetectedLang] = useState<string | null>(null);
+  const [transcriptCodeSwitched, setTranscriptCodeSwitched] = useState(false);
+  const [transcriptUrgentSigns, setTranscriptUrgentSigns] = useState<string[]>([]);
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -208,7 +217,15 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
       confirmationToken: options?.confirmationToken,
       sourceMessageIdForConfirmation: options?.sourceMessageId,
     });
-    setControllerState(nextState);
+    setControllerState((prev) => ({
+      ...nextState,
+      draftText:
+        nextState.draftText === '' &&
+        prev.draftText.trim().length > 0 &&
+        prev.draftText.trim() !== trimmed
+          ? prev.draftText
+          : nextState.draftText,
+    }));
   }
 
   function handleComposerKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -329,8 +346,9 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
     return null;
   }, [controllerState.activeConversation.messages]);
 
-  async function handleToggleRecording() {
+  async function handleToggleRecording(bypassConsentCheck = false) {
     setVoiceError(null);
+    stopSpeaking();
     if (voiceState === 'recording') {
       stopRecordingTracks();
       return;
@@ -348,6 +366,10 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
           'Tulu speech recognition is unverified and unavailable; please type your question instead.'
       );
       setVoiceState('error');
+      return;
+    }
+    if (!bypassConsentCheck && !voiceConsentAccepted) {
+      setShowVoiceConsentPrompt(true);
       return;
     }
 
@@ -393,6 +415,19 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
               }
               setTranscriptPreview(res.transcript);
               setTranscriptWarning(res.uncertainty_reason ?? null);
+              setTranscriptConfidence(
+                typeof res.confidence === 'number' ? res.confidence : null
+              );
+              setTranscriptDetectedLang(res.language_code || null);
+              setTranscriptCodeSwitched(Boolean(res.is_code_switched));
+              setTranscriptUrgentSigns(res.urgent_danger_signs_detected ?? []);
+              if (
+                res.language_code &&
+                res.language_code !== activeLanguage &&
+                ['en', 'kn', 'ml', 'hi'].includes(res.language_code)
+              ) {
+                handleLanguageChange(res.language_code as AssistantLanguageCode);
+              }
               setVoiceState('review');
             } catch (err) {
               setVoiceState('error');
@@ -440,6 +475,12 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
           const lowConf = typeof item?.confidence === 'number' && item.confidence < 0.78;
           const clinicalNums = transcriptContainsClinicalValues(spoken);
           setTranscriptPreview(spoken);
+          setTranscriptConfidence(
+            typeof item?.confidence === 'number' ? item.confidence : null
+          );
+          setTranscriptDetectedLang(activeLanguage);
+          setTranscriptCodeSwitched(false);
+          setTranscriptUrgentSigns([]);
           setTranscriptWarning(
             lowConf || clinicalNums
               ? 'Please double-check spoken clinical numbers, dates, or names before sending.'
@@ -476,18 +517,25 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
     );
   }
 
+  function clearTranscriptReviewState() {
+    setTranscriptPreview('');
+    setTranscriptWarning(null);
+    setTranscriptConfidence(null);
+    setTranscriptDetectedLang(null);
+    setTranscriptCodeSwitched(false);
+    setTranscriptUrgentSigns([]);
+  }
+
   function handleConfirmTranscript() {
     const clean = transcriptPreview.trim();
     if (!clean) return;
-    setTranscriptPreview('');
-    setTranscriptWarning(null);
+    clearTranscriptReviewState();
     setVoiceState('idle');
     void submitMessageText(clean);
   }
 
   function handleDiscardTranscript() {
-    setTranscriptPreview('');
-    setTranscriptWarning(null);
+    clearTranscriptReviewState();
     setVoiceState('idle');
   }
 
@@ -501,6 +549,14 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
     if (!controllerState.isOnline) {
       setVoiceState('error');
       setVoiceError('Speech playback requires an internet connection when offline.');
+      return;
+    }
+
+    if (langCode === 'tcy' && !(voiceCaps?.languages.find((l) => l.code === 'tcy')?.tts_supported)) {
+      setVoiceState('error');
+      setVoiceError(
+        'Tulu voice output is unverified and unavailable. Text response remains shown on screen.'
+      );
       return;
     }
 
@@ -518,6 +574,7 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
         if (synth.status === 'synthesized' && synth.audio_base64) {
           const audioUrl = base64ToAudioObjectUrl(synth.audio_base64, synth.mime_type);
           const audio = new Audio(audioUrl);
+          audio.playbackRate = speechRate;
           activeAudioRef.current = audio;
           audio.onended = () => {
             URL.revokeObjectURL(audioUrl);
@@ -543,8 +600,21 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
 
     const locale = resolveSpeechLocale(langCode);
     if (hasBrowserSpeechSynthesis && locale) {
+      const voices = window.speechSynthesis.getVoices();
+      const matchedVoice = selectMatchingBrowserVoice(voices, locale);
+      if (voices.length > 0 && !matchedVoice && langCode !== 'en') {
+        setVoiceState('error');
+        setVoiceError(
+          `No voice pack for ${langCode.toUpperCase()} (${locale}) is installed on this browser. Please read the text message above.`
+        );
+        return;
+      }
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = locale;
+      utter.rate = speechRate;
+      if (matchedVoice) {
+        utter.voice = matchedVoice;
+      }
       utter.onend = () => {
         setSpeakingMessageId(null);
         setVoiceState('idle');
@@ -931,6 +1001,53 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
           </div>
         )}
 
+        {showVoiceConsentPrompt && (
+          <div
+            role="dialog"
+            aria-label="Voice input privacy consent"
+            className={[
+              'rounded-2xl border-2 p-3.5 space-y-2.5 text-[13px]',
+              isDark
+                ? 'border-[#FFCED8]/40 bg-[#2A2A2A] text-[#ECECEC]'
+                : 'border-[#e8c68f] bg-white text-[#49383D]',
+            ].join(' ')}
+          >
+            <p className="font-semibold text-[13px]">
+              Voice Input Permission &amp; Privacy Notice
+            </p>
+            <p className="text-[12px] text-[var(--text-muted)] leading-[1.5]">
+              Your microphone turns on only when you click Record. Short audio clips are sent
+              ephemerally for speech transcription, never saved on the server or stored in browser
+              storage, and transcripts are shown for your review before sending.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setVoiceConsentAccepted(true);
+                  setShowVoiceConsentPrompt(false);
+                  void handleToggleRecording(true);
+                }}
+                className={[
+                  'rounded-xl px-3.5 py-1.5 text-[12px] font-semibold cursor-pointer',
+                  portal === 'mother'
+                    ? 'bg-[#FFCED8] text-[#49383D] hover:bg-[#f4bac6]'
+                    : 'bg-[#FFE8C4] text-[#49383D] hover:bg-[#f5d8aa]',
+                ].join(' ')}
+              >
+                Allow Mic &amp; Start Recording
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowVoiceConsentPrompt(false)}
+                className="rounded-xl border border-[#EADBD2] dark:border-white/15 px-3 py-1.5 text-[12px] font-medium cursor-pointer"
+              >
+                Keep Text-Only
+              </button>
+            </div>
+          </div>
+        )}
+
         {voiceState === 'review' && transcriptPreview && (
           <div
             className={[
@@ -940,10 +1057,23 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
                 : 'border-[#e8c68f] bg-white text-[#49383D]',
             ].join(' ')}
           >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-[12px]">
-                Review spoken transcript before sending:
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold text-[12px]">
+                  Review spoken transcript before sending:
+                </span>
+                {transcriptDetectedLang && (
+                  <span className="rounded-full border border-[#EADBD2] dark:border-white/15 px-2 py-0.5 text-[10px] font-medium">
+                    Detected: {transcriptDetectedLang.toUpperCase()}
+                    {transcriptCodeSwitched ? ' · Mixed' : ''}
+                  </span>
+                )}
+                {transcriptConfidence !== null && (
+                  <span className="rounded-full border border-[#EADBD2] dark:border-white/15 px-2 py-0.5 text-[10px] font-medium">
+                    Confidence: {Math.round(transcriptConfidence * 100)}%
+                  </span>
+                )}
+              </div>
               <button
                 type="button"
                 onClick={handleDiscardTranscript}
@@ -953,6 +1083,11 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
+            {transcriptUrgentSigns.length > 0 && (
+              <p role="alert" className="text-[12px] text-rose-600 dark:text-rose-300 font-semibold">
+                Urgent warning terms heard ({transcriptUrgentSigns.join(', ')}) — send now for immediate escalation guidance.
+              </p>
+            )}
             {transcriptWarning && (
               <p className="text-[12px] text-amber-700 dark:text-amber-300 font-medium">
                 {transcriptWarning}
@@ -982,6 +1117,17 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
                 ].join(' ')}
               >
                 Send transcript
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  clearTranscriptReviewState();
+                  setVoiceState('idle');
+                  void handleToggleRecording(true);
+                }}
+                className="rounded-xl border border-[#EADBD2] dark:border-white/15 px-3 py-1.5 text-[12px] font-medium cursor-pointer"
+              >
+                Re-record
               </button>
               <button
                 type="button"
@@ -1093,28 +1239,43 @@ export function AssistantChatPanel({ portal, actor }: AssistantChatPanelProps) {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
-          <span>Press Enter to send · Shift+Enter for new line · Voice requires explicit mic tap</span>
-          {lastAssistantMessage && (
-            <button
-              type="button"
-              disabled={!voiceAvailability.canSpeak}
-              onClick={() => {
-                const lang =
-                  (lastAssistantMessage.response?.language?.active_language as
-                    | AssistantLanguageCode
-                    | undefined) ?? activeLanguage;
-                void handleSpeakMessage(
-                  lastAssistantMessage.id,
-                  lastAssistantMessage.text,
-                  lang
-                );
-              }}
-              className="inline-flex items-center gap-1 font-medium underline underline-offset-2 disabled:opacity-45 cursor-pointer"
-            >
-              <RotateCcw className="h-3 w-3" aria-hidden="true" />
-              <span>Repeat last answer</span>
-            </button>
-          )}
+          <span>Press Enter to send · Shift+Enter for new line · Voice requires explicit consent</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-1">
+              <span>Speech rate:</span>
+              <select
+                aria-label="Speech playback speed"
+                value={speechRate}
+                onChange={(e) => setSpeechRate(Number(e.target.value) as SpeechPlaybackRate)}
+                className="rounded-lg border border-[#EADBD2] dark:border-white/15 bg-transparent px-1.5 py-0.5 text-[11px] cursor-pointer"
+              >
+                <option value={0.85}>0.85x Slow</option>
+                <option value={1}>1.0x Normal</option>
+                <option value={1.15}>1.15x Clear</option>
+              </select>
+            </label>
+            {lastAssistantMessage && (
+              <button
+                type="button"
+                disabled={!voiceAvailability.canSpeak}
+                onClick={() => {
+                  const lang =
+                    (lastAssistantMessage.response?.language?.active_language as
+                      | AssistantLanguageCode
+                      | undefined) ?? activeLanguage;
+                  void handleSpeakMessage(
+                    lastAssistantMessage.id,
+                    lastAssistantMessage.text,
+                    lang
+                  );
+                }}
+                className="inline-flex items-center gap-1 font-medium underline underline-offset-2 disabled:opacity-45 cursor-pointer"
+              >
+                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                <span>Repeat last answer</span>
+              </button>
+            )}
+          </div>
         </div>
       </form>
     </section>

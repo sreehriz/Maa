@@ -4,6 +4,7 @@ export type AshaNavSection =
   | 'mothers'
   | 'workers'
   | 'all-patients'
+  | 'clinical-governance'
   | 'community'
   | 'visits'
   | 'records'

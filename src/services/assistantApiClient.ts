@@ -146,6 +146,10 @@ export class MotherAssistantApiClient {
     }
   }
 
+  async getSessionToken(actor: AssistantActorIdentity): Promise<string> {
+    return this.ensureBearerToken(actor);
+  }
+
   private async ensureBearerToken(actor: AssistantActorIdentity): Promise<string> {
     const key = `${actor.role}:${actor.actorId}`;
     if (
@@ -279,6 +283,13 @@ export class MotherAssistantApiClient {
         );
       }
 
+      if (resp.status === 429) {
+        throw new AssistantNetworkError(
+          'Rate limit reached (HTTP 429). Please wait a few seconds before retrying.',
+          'server'
+        );
+      }
+
       if (!resp.ok) {
         throw new AssistantNetworkError(
           `Assistant service returned HTTP ${resp.status}. No changes were applied.`,
@@ -286,7 +297,40 @@ export class MotherAssistantApiClient {
         );
       }
 
-      return (await resp.json()) as AssistantTurnResponse;
+      let parsed: unknown;
+      try {
+        parsed = await resp.json();
+      } catch {
+        throw new AssistantNetworkError(
+          'Received an invalid response format from the assistant service. No changes were applied.',
+          'server'
+        );
+      }
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        typeof (parsed as { status?: unknown }).status !== 'string' ||
+        typeof (parsed as { reply_text?: unknown }).reply_text !== 'string'
+      ) {
+        throw new AssistantNetworkError(
+          'Received an incomplete response from the assistant service. No changes were applied.',
+          'server'
+        );
+      }
+
+      const typed = parsed as AssistantTurnResponse;
+      if (!typed.safety_flags || typeof typed.safety_flags !== 'object') {
+        typed.safety_flags = {
+          danger_sign_escalated: false,
+          triggered_danger_signs: [],
+          medical_boundary_enforced: false,
+          input_safety_flagged: false,
+          declares_patient_safe: false,
+        };
+      }
+      if (!Array.isArray(typed.actions)) typed.actions = [];
+      if (!Array.isArray(typed.source_references)) typed.source_references = [];
+      return typed;
     } finally {
       this.inFlightKeys.delete(dedupeKey);
     }
@@ -373,6 +417,68 @@ export class MotherAssistantApiClient {
       );
     }
     return (await resp.json()) as VoiceSynthesizeResponse;
+  }
+
+  async syncOfflineRecords(params: {
+    actor: AssistantActorIdentity;
+    visits?: Array<Record<string, unknown>>;
+    reminders?: Array<Record<string, unknown>>;
+  }): Promise<{
+    synced_count: number;
+    conflict_count: number;
+    failed_count: number;
+    outcomes: Array<{
+      client_record_id: string;
+      record_kind: 'visit' | 'reminder';
+      sync_status: 'local-only' | 'synced' | 'pending-sync' | 'failed-sync';
+      outcome: 'synced' | 'idempotent_replay' | 'conflict_rejected' | 'failed_sync';
+      server_record_id?: string | null;
+      detail: string;
+    }>;
+  }> {
+    if (this.isOfflineFn()) {
+      throw new AssistantNetworkError(
+        'Offline sync cannot run until internet connectivity is restored. Queued items remain safely preserved locally.',
+        'offline'
+      );
+    }
+    const token = await this.ensureBearerToken(params.actor);
+    const resp = await this.fetchWithTimeout('/api/assistant/sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        visits: params.visits ?? [],
+        reminders: params.reminders ?? [],
+      }),
+    });
+    if (resp.status === 401 || resp.status === 403) {
+      throw new AssistantNetworkError(
+        'Synchronization authorization was denied or revoked by the server.',
+        'auth'
+      );
+    }
+    if (!resp.ok) {
+      throw new AssistantNetworkError(
+        `Offline synchronization failed (HTTP ${resp.status}). Queued items remain intact for retry.`,
+        'server'
+      );
+    }
+    return (await resp.json()) as {
+      synced_count: number;
+      conflict_count: number;
+      failed_count: number;
+      outcomes: Array<{
+        client_record_id: string;
+        record_kind: 'visit' | 'reminder';
+        sync_status: 'local-only' | 'synced' | 'pending-sync' | 'failed-sync';
+        outcome: 'synced' | 'idempotent_replay' | 'conflict_rejected' | 'failed_sync';
+        server_record_id?: string | null;
+        detail: string;
+      }>;
+    };
   }
 }
 

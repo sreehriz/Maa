@@ -4,16 +4,16 @@
 
 Maa is an offline-first maternal healthcare platform designed to connect pregnant women in rural India with ASHA workers for continuous pregnancy monitoring, timely risk identification, and coordinated care.
 
-## Phase 1 Scope (Current Foundation)
+## Implemented Capabilities (Through Stage 4)
 
-This repository currently implements the Phase 1 authentication and brand foundation:
 - Official brand identity (`#FFCED8` Pastel Pink, `#FFDDDD` Blush Rose, `#FFF4DE` Warm Cream, `#FFE8C4` Soft Peach)
 - Editorial typography (`Libre Baskerville` + `Inter` with offline system fallbacks)
-- Split-screen Portal Selection (`/`), Mother OTP Login (`/login/mother`), and ASHA Worker Login (`/login/asha`)
-- Development-only in-memory mock authentication (`MockAuthService` behind `IAuthService`)
-- Responsive layouts across desktop, tablet, and mobile viewports
+- Split-screen Portal Selection (`/`), Mother OTP Login (`/login/mother`), and ASHA Worker / Supervisor Login (`/login/asha`)
+- Mother & ASHA Dashboards backed by offline-first Dexie.js + IndexedDB
+- Unified FastAPI backend (`ml/api/app.py`) with separated experimental ML screening services, Bearer + OIDC-ready auth, security headers & sliding-window rate limiting
+- Multilingual Agentic AI Assistant, 13-tool Application Automation, Hybrid Governance RAG, Offline Sync Queue (`POST /api/assistant/sync`), and Ephemeral Voice UI (`STT`/`TTS`)
 
-> **Note:** Dashboards, patient registration, IndexedDB/Dexie offline storage, FastAPI integration, and AI/ML risk screening are intentionally deferred to Phases 2–6.
+> **Stage 4 Acceptance Note:** Local integration, RBAC, security headers, offline sync, and Chromium E2E checks pass using synthetic test data and mocked external HTTP adapters. Live Gemini API `200 OK` generation, real production OIDC IdP integration, clinical board approval of WHO/MoHFW guideline texts, and native-speaker (especially Tulu) review remain required before field/clinical deployment.
 
 ## Running Locally
 

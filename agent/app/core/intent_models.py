@@ -129,6 +129,8 @@ class SafetyFlags(BaseModel):
     medical_boundary_enforced: bool = False
     input_safety_flagged: bool = False
     declares_patient_safe: Literal[False] = False
+    human_escalation_status: str | None = None
+    notification_delivery_confirmed: bool = False
 
 
 class AssistantTurnResponse(BaseModel):

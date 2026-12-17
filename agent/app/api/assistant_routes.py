@@ -53,6 +53,7 @@ class VoiceTranscribeApiRequest(BaseModel):
 
     audio_base64: str = Field(..., min_length=4, max_length=8_000_000)
     language_hint: str | None = Field(default="en", max_length=16)
+    mime_type: str = Field(default="audio/webm", min_length=5, max_length=64)
     is_online: bool = True
 
 
@@ -217,6 +218,7 @@ def build_assistant_router(
         res = voice_manager.transcribe_audio_b64(
             audio_base64=body.audio_base64,
             language_hint=body.language_hint,
+            mime_type=body.mime_type,
             is_online=body.is_online,
         )
         return {
@@ -224,6 +226,7 @@ def build_assistant_router(
             "transcript": res.transcript,
             "language_code": res.language_code,
             "confidence": res.confidence,
+            "is_code_switched": res.is_code_switched,
             "requires_transcript_confirmation": res.requires_transcript_confirmation,
             "uncertainty_reason": res.uncertainty_reason,
             "urgent_danger_signs_detected": list(res.urgent_danger_signs_detected),

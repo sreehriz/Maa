@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 from typing import Any, Callable
 
 from fastapi import Depends, FastAPI, HTTPException, Request
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from ml.api.auth import (
@@ -141,13 +141,20 @@ def create_app(
         ),
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=list(ALLOWED_ORIGINS),
-        allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
-    )
+    try:
+        from agent.app.api.security_middleware import install_api_security
+
+        install_api_security(app, include_cors=True)
+    except ImportError:
+        from fastapi.middleware.cors import CORSMiddleware
+
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(ALLOWED_ORIGINS),
+            allow_credentials=False,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type"],
+        )
 
     registry = assignment_registry or PatientAssignmentRegistry()
     if auth_provider is not None:
@@ -257,14 +264,47 @@ def create_app(
             actor=actor,
         )
 
-    # Mount Stage 1-2.5 MOTHER Agent Assistant & Session Security routes cleanly on same server
+    # Mount Stage 1-4.3 MOTHER Agent Assistant, Clinical Governance & Session Security routes
     try:
         from agent.app.api.assistant_routes import build_assistant_router
         from agent.app.api.auth_routes import build_auth_router
+        from agent.app.api.clinical_governance_routes import (
+            build_clinical_governance_router,
+        )
+        from agent.app.core.orchestrator import AgentOrchestrator
+        from agent.app.data.dev_seed import build_dev_synthetic_clinic_store
+        from agent.app.knowledge.governance import ClinicalApprovalWorkflowService
+        from agent.app.knowledge.retrieval import ApprovedKnowledgeRepository
+
+        if (
+            active_auth.allows_dev_session_endpoint()
+            and not os.environ.get("MOTHER_AGENT_DB_PATH", "").strip()
+        ):
+            active_orchestrator = AgentOrchestrator(
+                data_store=build_dev_synthetic_clinic_store()
+            )
+        else:
+            active_orchestrator = AgentOrchestrator()
+
+        repo = (
+            active_orchestrator.knowledge_retriever
+            if isinstance(
+                active_orchestrator.knowledge_retriever, ApprovedKnowledgeRepository
+            )
+            else None
+        )
 
         app.include_router(build_auth_router(active_auth))
         app.include_router(
             build_assistant_router(
+                orchestrator=active_orchestrator,
+                assignment_registry=registry,
+                auth_provider=active_auth,
+            )
+        )
+        app.include_router(
+            build_clinical_governance_router(
+                workflow_service=ClinicalApprovalWorkflowService(repository=repo),
                 assignment_registry=registry,
                 auth_provider=active_auth,
             )

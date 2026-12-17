@@ -774,6 +774,9 @@ class Stage25BrowserE2ETests(unittest.TestCase):
             desc="offline failure displays Retry sending without fabricated AI success",
         )
 
+        page_errors = []
+        self.cdp.on("Runtime.exceptionThrown", lambda p: page_errors.append(str(p)))
+
         # Go back online and click Retry sending -> resolves against REAL FastAPI!
         self.cdp.send("Network.emulateNetworkConditions", {
             "offline": False,
@@ -788,6 +791,69 @@ class Stage25BrowserE2ETests(unittest.TestCase):
             timeout=12.0,
             desc="online retry resolves against real FastAPI backend",
         )
+        self.assertEqual(page_errors, [], "No uncaught JS runtime exceptions allowed")
+
+    def test_03_stage47_full_portal_uat_reload_persistence_and_cross_portal_protection(self) -> None:
+        """Stage 4.7 UAT: Mother & ASHA full portal navigation, IndexedDB persistence, validation & cross-portal block."""
+        runtime_exceptions: list[str] = []
+        self.cdp.on("Runtime.exceptionThrown", lambda p: runtime_exceptions.append(str(p)))
+
+        # 1. Form validation check on blank ASHA submit
+        self.cdp.goto(f"{self.base_url}/login/asha")
+        self.cdp.click_selector('form button[type="submit"]')
+        self.cdp.wait_for(
+            "Array.from(document.querySelectorAll('[role=alert]')).length > 0",
+            timeout=6.0,
+            desc="blank ASHA form validation alert",
+        )
+
+        # 2. ASHA login & traverse every portal section cleanly
+        self._login_asha("ASHA001")
+        seeded_mother_phone = self._read_first_seeded_mother_phone()
+        for nav_label in ("My Patients", "Visits & Follow-ups", "Health Records", "Notifications", "My Profile", "Overview"):
+            self.cdp.click_button_text(nav_label)
+            self.cdp.wait_for(
+                "Boolean(document.body.innerText.trim().length > 40)",
+                timeout=6.0,
+                desc=f"ASHA nav {nav_label} rendered",
+            )
+
+        # Reload persistence check: IndexedDB records persist after hard reload while volatile auth clears safely
+        self.cdp.send("Page.reload")
+        self.cdp.wait_for("document.readyState === 'complete'", timeout=10.0, desc="reload completed")
+        reloaded_phone = self._read_first_seeded_mother_phone()
+        self.assertEqual(reloaded_phone, seeded_mother_phone)
+        self.cdp.wait_for("window.location.pathname.includes('/login/asha')", desc="volatile auth resets cleanly after reload")
+
+        # 3. Mother login & traverse every Mother portal section cleanly
+        self.cdp.goto(f"{self.base_url}/login/mother")
+        self.cdp.type_into("#mother-mobile-input", seeded_mother_phone)
+        self.cdp.click_button_text("Send OTP")
+        self.cdp.click_button_text("Auto-fill")
+        self.cdp.click_button_text("Verify")
+        self.cdp.wait_for("window.location.pathname.includes('/mother/dashboard')", timeout=12.0, desc="Mother dashboard UAT")
+
+        for nav_label in ("My Pregnancy", "Health Records", "Appointments", "Notifications", "My ASHA Worker", "Profile", "AI Assistant"):
+            self.cdp.click_button_text(nav_label)
+            self.cdp.wait_for(
+                "Boolean(document.body.innerText.trim().length > 40)",
+                timeout=6.0,
+                desc=f"Mother nav {nav_label} rendered",
+            )
+
+        # Keyboard focus check on assistant composer
+        self.cdp.eval_js("document.querySelector('#assistant-composer-input')?.focus()", await_promise=False)
+        active_id = self.cdp.eval_js("document.activeElement?.id || ''", await_promise=False)
+        self.assertEqual(active_id, "assistant-composer-input")
+
+        # Cross-portal boundary: authenticated Mother visiting /asha/dashboard cannot access ASHA workspace
+        self.cdp.goto(f"{self.base_url}/asha/dashboard", wait_for_exact_path=False)
+        self.cdp.wait_for(
+            "window.location.pathname.includes('/login/asha')",
+            timeout=8.0,
+            desc="Mother blocked from /asha/dashboard",
+        )
+        self.assertEqual(runtime_exceptions, [], f"Unexpected browser JS exceptions: {runtime_exceptions}")
 
 
 if __name__ == "__main__":
