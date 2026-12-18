@@ -24,6 +24,7 @@ from agent.app.providers.speech_to_text.base_provider import (
     STTLanguageSupport,
     TranscriptionResult,
 )
+from agent.app.voice.maternal_vocab import MATERNAL_STT_VOCABULARY_TERMS
 
 _VERIFIED_GEMINI_STT_LANGS = frozenset({"en", "kn", "ml", "hi"})
 _DEFAULT_GEMINI_NATIVE_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -37,7 +38,7 @@ class GeminiSTTConfig:
     model_name: str = "gemini-2.5-flash"
     base_url: str = _DEFAULT_GEMINI_NATIVE_BASE_URL
     api_key: SecretStr | None = None
-    timeout_seconds: float = 25.0
+    timeout_seconds: float = 45.0
     tulu_verified: bool = False
 
 
@@ -105,22 +106,37 @@ class GeminiMultimodalSTTProvider(SpeechToTextProvider):
         if not audio_bytes:
             raise SpeechProviderUnavailableError("No recorded speech audio was received.")
 
-        hint = (language_hint or "en").strip().lower()
-        support = self.get_language_support(hint)
-        if not support.stt_supported:
-            raise SpeechProviderUnavailableError(support.status_note)
+        hint = (language_hint or "auto").strip().lower()
+        if hint not in ("auto", "detect"):
+            support = self.get_language_support(hint)
+            if not support.stt_supported:
+                raise SpeechProviderUnavailableError(support.status_note)
 
         clean_mime = (mime_type or "audio/webm").split(";", 1)[0].strip().lower()
         audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
         endpoint = f"{self._config.base_url}/models/{self._config.model_name}:generateContent"
 
+        hint_clause = (
+            "Automatically detect whether the speaker uses English ('en'), Kannada ('kn'), "
+            "Malayalam ('ml'), Hindi ('hi'), or mixed code-switching."
+            if hint in ("auto", "detect")
+            else (
+                f"Preferred language hint: {hint} (supports English 'en', Kannada 'kn', "
+                "Malayalam 'ml', Hindi 'hi', and mixed-language code-switching)."
+            )
+        )
+        vocab_hint = ", ".join(MATERNAL_STT_VOCABULARY_TERMS[:14])
         prompt = (
             "Transcribe this maternal healthcare voice recording faithfully.\n"
-            f"Preferred language hint: {hint} (supports English 'en', Kannada 'kn', "
-            "Malayalam 'ml', Hindi 'hi', and mixed-language code-switching).\n"
+            f"{hint_clause}\n"
+            f"Note: speakers may use native Kannada, Malayalam, or Hindi alongside loanwords ({vocab_hint}). "
+            "Detect detected_language strictly from the PRIMARY language of the spoken audio (NOT from these English instructions).\n"
             "Rules:\n"
+            "- Never silently translate Malayalam, Kannada, or Hindi speech into English.\n"
             "- Never invent words, measurements, or names if audio is silent, unclear, or noise-only.\n"
-            "- Preserve exact spoken numbers (blood pressure, weight, week counts, IDs).\n"
+            "- Output Malayalam speech in native Malayalam script (മലയാളം), Kannada speech in native Kannada script (ಕನ್ನಡ), "
+            "and Hindi speech in Devanagari script when clear.\n"
+            "- Preserve exact spoken numbers (blood pressure, weight, haemoglobin, week counts, IDs).\n"
             "- Return ONLY valid JSON with keys:\n"
             '  {"transcript": string, "detected_language": "en|kn|ml|hi|unknown", '
             '"confidence": number_0_to_1, "is_code_switched": boolean, "noise_or_unclear": boolean}'
@@ -137,7 +153,7 @@ class GeminiMultimodalSTTProvider(SpeechToTextProvider):
             ],
             "generationConfig": {
                 "temperature": 0.0,
-                "maxOutputTokens": 400,
+                "maxOutputTokens": 1200,
                 "responseMimeType": "application/json",
             },
         }
@@ -206,7 +222,17 @@ class GeminiMultimodalSTTProvider(SpeechToTextProvider):
             conf = 0.60
 
         detected = str(parsed.get("detected_language") or hint).strip().lower()
-        if detected not in ("en", "kn", "ml", "hi"):
+        # Verify Unicode script consistency if native script characters dominate transcript
+        ml_chars = sum(1 for ch in transcript if 0x0D00 <= ord(ch) <= 0x0D7F)
+        kn_chars = sum(1 for ch in transcript if 0x0C80 <= ord(ch) <= 0x0CFF)
+        hi_chars = sum(1 for ch in transcript if 0x0900 <= ord(ch) <= 0x097F)
+        if ml_chars >= 3 and ml_chars >= kn_chars and ml_chars >= hi_chars:
+            detected = "ml"
+        elif kn_chars >= 3 and kn_chars >= ml_chars and kn_chars >= hi_chars:
+            detected = "kn"
+        elif hi_chars >= 3 and hi_chars >= ml_chars and hi_chars >= kn_chars:
+            detected = "hi"
+        elif detected not in ("en", "kn", "ml", "hi"):
             detected = hint if hint in _VERIFIED_GEMINI_STT_LANGS else "en"
 
         return TranscriptionResult(

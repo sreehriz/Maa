@@ -99,6 +99,8 @@ class IdentifyPendingFollowupsTool(BaseTool):
             {
                 "patient_id": p.patient_id,
                 "full_name": p.full_name,
+                "village": p.village,
+                "gestational_week": p.gestational_week,
                 "care_status": p.care_status,
                 "next_visit": p.next_visit,
             }

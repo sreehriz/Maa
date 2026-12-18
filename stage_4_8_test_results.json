@@ -1,7 +1,7 @@
 {
   "stage": "4.8",
-  "executed_at_utc": "2026-12-17T18:51:18.478Z",
-  "mode": "live_gemini_and_deterministic_ui",
+  "executed_at_utc": "2026-12-17T23:40:15.173Z",
+  "mode": "deterministic_ui_only",
   "backend_health_snapshot": {
     "status": "ready",
     "llm_provider": "gemini",
@@ -12,12 +12,11 @@
   },
   "playwright_exit_code": 0,
   "specs_executed": [
-    "e2e/stage4_8_live_gemini.playwright.spec.ts",
     "e2e/stage4_8_deterministic_ui.playwright.spec.ts"
   ],
   "summary": {
-    "total": 3,
-    "passed": 3,
+    "total": 2,
+    "passed": 2,
     "failed": 0,
     "not_tested": 0
   },
@@ -26,21 +25,14 @@
       "suite": "MOTHER Stage 4.8 — Deterministic Failure, Recovery & UI State Matrix",
       "title": "Phase 4.1–4.4 & 4.6–4.9: 429 rate limit, provider_unavailable, invalid JSON, duplicate guard, session expiration, offline/online recovery & action states",
       "status": "PASS",
-      "duration_ms": 12353,
+      "duration_ms": 11524,
       "error": null
     },
     {
       "suite": "MOTHER Stage 4.8 — Deterministic Failure, Recovery & UI State Matrix",
       "title": "Phase 4.5: Real AbortController 20s timeout handling and retry recovery",
       "status": "PASS",
-      "duration_ms": 24062,
-      "error": null
-    },
-    {
-      "suite": "MOTHER Stage 4.8 — Live Frontend → FastAPI → Gemini 2.5 Flash UAT",
-      "title": "Phase 2 & 3 & 5: Real Mother + ASHA end-to-end Gemini flows, tools, RBAC, persistence & responsiveness",
-      "status": "PASS",
-      "duration_ms": 76996,
+      "duration_ms": 24136,
       "error": null
     }
   ],

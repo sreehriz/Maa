@@ -20,6 +20,14 @@ from agent.app.tools.base_tool import BaseTool
 
 _ISO_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 _PATIENT_ID_RE = re.compile(r"\b(P\d{2,5})\b", re.I)
+_ORDINAL_INDEX_MAP: tuple[tuple[re.Pattern[str], int], ...] = (
+    (re.compile(r"\b(first|1st)\b", re.I), 0),
+    (re.compile(r"\b(second|2nd)\b", re.I), 1),
+    (re.compile(r"\b(third|3rd)\b", re.I), 2),
+    (re.compile(r"\b(fourth|4th)\b", re.I), 3),
+    (re.compile(r"\b(fifth|5th)\b", re.I), 4),
+    (re.compile(r"\b(last)\b", re.I), -1),
+)
 
 _CANCEL_PHRASES = frozenset(
     {
@@ -56,11 +64,35 @@ _MOTHER_QUESTIONS: dict[str, dict[str, str]] = {
         "hi": "आप अपनी आशा कार्यकर्ता को क्या संदेश भेजना चाहती हैं?",
         "tcy": "ನಿಕ್ಲೆನ ಆಶಾ ಕಾರ್ಯಕರ್ತೆಗ್ ದಾದ ವಿಷಯ ಪನೊಡು?",
     },
+    "date": {
+        "en": "Which date would you like to book your antenatal appointment for (e.g., YYYY-MM-DD or tomorrow)?",
+        "kn": "ನಿಮ್ಮ ತಪಾಸಣೆ ಭೇಟಿಯನ್ನು ಯಾವ ದಿನಾಂಕಕ್ಕೆ ನಿಗದಿಪಡಿಸಬೇಕು (ಉದಾ., YYYY-MM-DD)?",
+        "ml": "നിങ്ങളുടെ ഗർഭകാല പരിശോധന ഏത് തീയതിയിലേക്കാണ് ബുക്ക് ചെയ്യേണ്ടത് (ഉദാ. YYYY-MM-DD)?",
+        "hi": "आप अपनी जांच की अपॉइंटमेंट किस तारीख को बुक करना चाहेंगी (जैसे YYYY-MM-DD)?",
+        "tcy": "ತಪಾಸಣೆನ್ ಏಪಗ್ ಬುಕ್ ಮಲ್ಪೊಡು (YYYY-MM-DD)?",
+    },
+    "new_date": {
+        "en": "What new date (YYYY-MM-DD) should I reschedule your appointment to?",
+        "kn": "ನಿಮ್ಮ ಭೇಟಿಯನ್ನು ಯಾವ ಹೊಸ ದಿನಾಂಕಕ್ಕೆ (YYYY-MM-DD) ಬದಲಾಯಿಸಬೇಕು?",
+        "ml": "അപ്പോയിന്റ്മെന്റ് ഏത് പുതിയ തീയതിയിലേക്കാണ് (YYYY-MM-DD) മാറ്റേണ്ടത്?",
+        "hi": "मैं आपकी अपॉइंटमेंट किस नई तारीख (YYYY-MM-DD) पर शिफ्ट करूं?",
+        "tcy": "ಪೊಸ ದಿನಾಂಕ (YYYY-MM-DD) ಪನ್ಲೆ?",
+    },
+    "appointment_code": {
+        "en": "Which appointment ID would you like to update (for example APT-DEV-001)?",
+        "kn": "ಯಾವ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಐಡಿಯನ್ನು ಬದಲಾಯಿಸಬೇಕು?",
+        "ml": "ഏത് അപ്പോയിന്റ്മെന്റ് ഐഡിയാണ് മാറ്റേണ്ടത്?",
+        "hi": "आप किस अपॉइंटमेंट आईडी में बदलाव करना चाहेंगी?",
+        "tcy": "ಯಾವ ಅಪಾಯಿಂಟ್‌ಮೆಂಟ್ ಐಡಿನ್ ಬದಲಾವಣೆ ಮಲ್ಪೊಡು?",
+    },
 }
 
 _ASHA_QUESTIONS: dict[str, str] = {
     "patient_id": "Which assigned mother is this for? Please share her patient ID (e.g., P001).",
     "visit_date": "What is the antenatal visit date (YYYY-MM-DD or 'today')?",
+    "date": "Which clinic date should I schedule this antenatal visit for (YYYY-MM-DD)?",
+    "new_date": "What new YYYY-MM-DD date should this appointment be rescheduled to?",
+    "appointment_code": "Which scheduled appointment code (e.g., APT-DEV-001) should be updated?",
     "visit_type": "What type of visit is this (home-visit, health-centre-visit, hospital-visit, or other)?",
     "due_date": "What due date should be saved for this reminder (YYYY-MM-DD, 'today', 'tomorrow', or 'next Monday')?",
     "title": "What is the short reminder title?",
@@ -79,7 +111,15 @@ _WEEKDAY_MAP: dict[str, int] = {
     "sunday": 6,
 }
 
-_SENSITIVE_REQUIRE_EXPLICIT_PATIENT = frozenset({"record_antenatal_visit"})
+_SENSITIVE_REQUIRE_EXPLICIT_PATIENT = frozenset(
+    {
+        "record_antenatal_visit",
+        "update_patient_record_notes",
+        "schedule_appointment",
+        "reschedule_appointment",
+        "cancel_appointment",
+    }
+)
 
 
 def _default_today() -> date:
@@ -112,6 +152,8 @@ class ClarificationEngine:
             return today.isoformat()
         if token == "tomorrow":
             return (today + timedelta(days=1)).isoformat()
+        if token == "next week":
+            return (today + timedelta(days=7)).isoformat()
         if token in (
             "previous day",
             "the previous day",
@@ -129,22 +171,49 @@ class ClarificationEngine:
             return None
         return raw_value
 
+    @staticmethod
+    def resolve_ordinal_patient_reference(
+        user_text: str,
+        session: ConversationSession,
+    ) -> str | None:
+        """Resolve ordinal phrases like 'second patient' strictly from recent session list."""
+        if not user_text or not session.last_patient_list:
+            return None
+        for pattern, idx in _ORDINAL_INDEX_MAP:
+            if pattern.search(user_text):
+                if idx == -1:
+                    return session.last_patient_list[-1]
+                if 0 <= idx < len(session.last_patient_list):
+                    return session.last_patient_list[idx]
+        return None
+
     def apply_contextual_argument_resolution(
         self,
         *,
         tool_name: str,
         raw_arguments: dict[str, Any],
         session: ConversationSession,
+        user_text: str = "",
     ) -> dict[str, Any]:
-        """Resolve safe relative date anchors without inventing missing values."""
+        """Resolve safe relative date anchors, ordinals, and appointment references cleanly."""
         updated = dict(raw_arguments)
-        for date_key in ("due_date", "visit_date"):
+        for date_key in ("due_date", "visit_date", "date", "new_date", "preferred_date"):
             if date_key in updated and updated[date_key] is not None:
                 resolved = self.resolve_safe_relative_date(updated[date_key], session)
                 if resolved is None:
                     updated.pop(date_key, None)
                 else:
                     updated[date_key] = resolved
+        if (
+            tool_name in ("reschedule_appointment", "cancel_appointment")
+            and not updated.get("appointment_code")
+            and session.last_appointment_code
+        ):
+            updated["appointment_code"] = session.last_appointment_code
+        if not updated.get("patient_id") and user_text:
+            ordinal_pid = self.resolve_ordinal_patient_reference(user_text, session)
+            if ordinal_pid:
+                updated["patient_id"] = ordinal_pid
         return updated
 
     def _question_for_field(
@@ -237,7 +306,7 @@ class ClarificationEngine:
         updated = dict(pending.partial_arguments)
         field = pending.asked_field
 
-        if field in ("due_date", "visit_date"):
+        if field in ("due_date", "visit_date", "date", "new_date"):
             iso_match = _ISO_DATE_RE.search(cleaned)
             if iso_match:
                 updated[field] = iso_match.group(1)
@@ -248,10 +317,21 @@ class ClarificationEngine:
                 return updated
             return None
 
+        if field == "appointment_code":
+            code_match = re.search(r"\b(APT-[A-Z0-9-]+)\b", cleaned, re.I)
+            if code_match:
+                updated["appointment_code"] = code_match.group(1).upper()
+                return updated
+            return None
+
         if field == "patient_id":
             pid_match = _PATIENT_ID_RE.search(cleaned)
             if pid_match:
                 updated["patient_id"] = pid_match.group(1).upper()
+                return updated
+            ordinal_pid = self.resolve_ordinal_patient_reference(cleaned, session)
+            if ordinal_pid:
+                updated["patient_id"] = ordinal_pid
                 return updated
             return None
 

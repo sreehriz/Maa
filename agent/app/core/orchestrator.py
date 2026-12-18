@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import os
+import queue
 import sqlite3
+import threading
 import uuid
+from collections.abc import Callable, Iterator
 from datetime import datetime, timezone
 from typing import Any, Sequence
 
@@ -30,6 +33,7 @@ from agent.app.core.intent_models import (
     StructuredIntent,
 )
 from agent.app.core.language_router import LanguageRouter
+from agent.app.core.ml_bridge import AgentMlRiskBridge
 from agent.app.data.base_adapter import ApplicationDataAdapter
 from agent.app.data.in_memory_adapter import InMemoryApplicationDataAdapter
 from agent.app.data.models import (
@@ -73,16 +77,28 @@ from agent.app.tools.antenatal_visits import (
     RecordAntenatalVisitTool,
     SummarizeAntenatalVisitsTool,
 )
-from agent.app.tools.appointments import ListAppointmentsTool
+from agent.app.tools.appointments import (
+    CancelAppointmentTool,
+    CheckAppointmentAvailabilityTool,
+    ListAppointmentsTool,
+    RescheduleAppointmentTool,
+    ScheduleAppointmentTool,
+)
 from agent.app.tools.asha_connection import RequestAshaConnectionTool
 from agent.app.tools.base_tool import (
     Stage1ApplicationDataStore,
     ToolExecutionContext,
 )
+from agent.app.tools.ml_risk import (
+    GetCohortRiskStatusTool,
+    GetPatientMlRiskTool,
+)
 from agent.app.tools.patient_records import (
+    GenerateDailyTaskSummaryTool,
     GetPatientProfileTool,
     PrepareFollowupPlanTool,
     SearchAssignedMothersTool,
+    UpdatePatientRecordNotesTool,
 )
 from agent.app.tools.referrals import (
     PrepareCommunityOutreachTool,
@@ -118,6 +134,23 @@ def build_default_tool_registry() -> ToolRegistry:
     return registry
 
 
+def build_conversational_tool_registry() -> ToolRegistry:
+    """Register all 13 baseline tools plus Stage 2.0 scheduling & ML workflow tools."""
+    registry = build_default_tool_registry()
+    for tool in (
+        CheckAppointmentAvailabilityTool(),
+        ScheduleAppointmentTool(),
+        RescheduleAppointmentTool(),
+        CancelAppointmentTool(),
+        GenerateDailyTaskSummaryTool(),
+        UpdatePatientRecordNotesTool(),
+        GetCohortRiskStatusTool(),
+        GetPatientMlRiskTool(),
+    ):
+        registry.register(tool)
+    return registry
+
+
 _SENSITIVE_LLM_KEYS = frozenset(
     {
         "phone",
@@ -128,6 +161,7 @@ _SENSITIVE_LLM_KEYS = frozenset(
         "aadhaar",
         "raw_id",
         "full_name",
+        "patient_name",
         "village",
     }
 )
@@ -231,9 +265,11 @@ class AgentOrchestrator:
         data_store: Stage1ApplicationDataStore | None = None,
         data_adapter: ApplicationDataAdapter | None = None,
         audit_logger: AuditLogger | None = None,
+        ml_services: Any | None = None,
+        ml_bridge: AgentMlRiskBridge | None = None,
     ) -> None:
         self.llm_provider = llm_provider or create_llm_provider_from_env()
-        self.tool_registry = tool_registry or build_default_tool_registry()
+        self.tool_registry = tool_registry or build_conversational_tool_registry()
         self.knowledge_retriever = knowledge_retriever or ApprovedKnowledgeRepository()
         self.language_router = language_router or LanguageRouter()
         self.permission_gateway = permission_gateway or PermissionGateway()
@@ -256,6 +292,7 @@ class AgentOrchestrator:
             else:
                 self.data_adapter = InMemoryApplicationDataAdapter(self.data_store)
         self.audit_logger = audit_logger or AuditLogger()
+        self.ml_bridge = ml_bridge or AgentMlRiskBridge(ml_services=ml_services)
 
     @staticmethod
     def select_agent_config(identity: TrustedActorIdentity) -> RoleAgentConfig:
@@ -335,7 +372,45 @@ class AgentOrchestrator:
             agent_config=agent_config,
             has_valid_confirmation=True,
         )
-        status = "completed" if action_record.status == "executed" else "denied"
+        if action_record.status == "executed" and action_record.result:
+            if action_record.tool_name in ("schedule_appointment", "reschedule_appointment"):
+                session.last_appointment_code = (
+                    str(action_record.result.get("appointment_code") or "") or None
+                )
+                session.last_appointment_date = (
+                    str(action_record.result.get("date") or "") or None
+                )
+                session.last_appointment_location = (
+                    str(action_record.result.get("location") or "") or None
+                )
+        status = (
+            "completed"
+            if action_record.status == "executed"
+            else "error"
+            if action_record.status == "validation_failed"
+            else "denied"
+        )
+        reply = action_record.summary
+        if action_record.status == "executed" and action_record.result:
+            res = action_record.result
+            if pending.tool_name in ("schedule_appointment", "reschedule_appointment"):
+                reply = (
+                    f"Appointment **{res.get('appointment_code', '')}** is confirmed for "
+                    f"**{res.get('date', '')}**"
+                    + (f" at **{res.get('appointment_time')}**" if res.get("appointment_time") else "")
+                    + (f" ({res.get('location')})" if res.get("location") else "")
+                    + "."
+                )
+            elif pending.tool_name == "cancel_appointment":
+                reply = (
+                    f"Appointment **{res.get('appointment_code', '')}** on "
+                    f"**{res.get('date', '')}** has been cancelled."
+                )
+            elif pending.tool_name == "update_patient_record_notes":
+                reply = (
+                    f"Updated coordination record for **{res.get('patient_id', '')}** "
+                    f"(Next visit: {res.get('next_visit', 'Pending')}, status: {res.get('care_status', 'routine')})."
+                )
         self._audit(
             conversation_id=session.conversation_id,
             actor_id=identity.actor.actor_id,
@@ -352,7 +427,7 @@ class AgentOrchestrator:
             portal_role=identity.actor.role,
             agent_type=agent_config.agent_type,
             status=status,
-            reply_text=action_record.summary,
+            reply_text=reply,
             language=lang_meta,
             actions=[action_record],
         )
@@ -384,6 +459,7 @@ class AgentOrchestrator:
                 tool_name=tool.spec.name,
                 action_class=tool.spec.action_class,
                 status="denied",
+                lifecycle_state="failed",
                 summary=f"Tool '{tool.spec.name}' is not enabled for {agent_config.agent_type}.",
             )
 
@@ -397,6 +473,7 @@ class AgentOrchestrator:
                 tool_name=tool.spec.name,
                 action_class=tool.spec.action_class,
                 status="denied",
+                lifecycle_state="failed",
                 summary=role_msg,
             )
 
@@ -466,6 +543,7 @@ class AgentOrchestrator:
                 tool_name=tool.spec.name,
                 action_class="PROHIBITED",
                 status="blocked",
+                lifecycle_state="failed",
                 summary=policy_verdict.reason,
             )
 
@@ -477,11 +555,13 @@ class AgentOrchestrator:
                 action_class=tool.spec.action_class,
                 summary=f"Confirmation required before executing {tool.spec.name}.",
             )
+            session.task_state = f"awaiting_confirmation:{tool.spec.name}"
             return ExecutedOrProposedAction(
                 tool_name=tool.spec.name,
                 action_class=tool.spec.action_class,
                 status="awaiting_confirmation",
                 confirmation_token=pending.confirmation_token,
+                lifecycle_state="awaiting_confirmation",
                 summary=f"Please confirm before running {tool.spec.name}.",
             )
 
@@ -495,6 +575,7 @@ class AgentOrchestrator:
                     resolved_patient_id=resolved_pid,
                     data_store=self.data_store,
                     data_adapter=self.data_adapter,
+                    ml_bridge=self.ml_bridge,
                 ),
             )
         except DataAccessDeniedError as exc:
@@ -504,6 +585,7 @@ class AgentOrchestrator:
                 tool_name=tool.spec.name,
                 action_class=tool.spec.action_class,
                 status="denied",
+                lifecycle_state="failed",
                 summary=str(exc),
             )
         except (DuplicateSubmissionError, DataConflictError, ValueError) as exc:
@@ -511,6 +593,7 @@ class AgentOrchestrator:
                 tool_name=tool.spec.name,
                 action_class=tool.spec.action_class,
                 status="validation_failed",
+                lifecycle_state="failed",
                 summary=str(exc),
             )
         except sqlite3.Error:
@@ -518,6 +601,7 @@ class AgentOrchestrator:
                 tool_name=tool.spec.name,
                 action_class=tool.spec.action_class,
                 status="validation_failed",
+                lifecycle_state="failed",
                 summary="Persistent storage error while processing this request.",
             )
         except Exception:
@@ -525,17 +609,29 @@ class AgentOrchestrator:
                 tool_name=tool.spec.name,
                 action_class=tool.spec.action_class,
                 status="validation_failed",
+                lifecycle_state="failed",
                 summary="Tool operation could not be completed safely.",
             )
 
         if resolved_pid:
             session.active_patient_id = resolved_pid
 
+        lifecycle = (
+            "pending_external_delivery"
+            if tool.spec.name == "request_asha_connection"
+            else "completed"
+        )
+        session.task_state = f"{lifecycle}:{tool.spec.name}"
         return ExecutedOrProposedAction(
             tool_name=tool.spec.name,
             action_class=tool.spec.action_class,
             status="executed",
-            summary=f"Completed {tool.spec.name}.",
+            lifecycle_state=lifecycle,
+            summary=(
+                "Queued ASHA worker outreach request (pending external delivery confirmation)."
+                if lifecycle == "pending_external_delivery"
+                else f"Completed {tool.spec.name}."
+            ),
             result=output_model.model_dump(),
         )
 
@@ -630,6 +726,7 @@ class AgentOrchestrator:
         confirmation_token: str | None = None,
         is_online: bool = True,
         reported_danger_signs: Sequence[str] | None = None,
+        _stream_delta_cb: Callable[[str], None] | None = None,
     ) -> AssistantTurnResponse:
         """Process one conversational turn safely from authentication through boundary checks."""
         message_id = f"MSG-{uuid.uuid4().hex[:10].upper()}"
@@ -1076,6 +1173,7 @@ class AgentOrchestrator:
                 tool_name=call.tool_name,
                 raw_arguments=call.arguments,
                 session=session,
+                user_text=user_message,
             )
             try:
                 registered_tool = self.tool_registry.get(call.tool_name)
@@ -1163,13 +1261,42 @@ class AgentOrchestrator:
                 if action_res.tool_name == "list_appointments":
                     appts = action_res.result.get("appointments") or []
                     if appts and isinstance(appts[0], dict):
+                        session.last_appointment_code = str(appts[0].get("appointment_code") or "") or None
                         session.last_appointment_date = str(appts[0].get("date") or "") or None
                         session.last_appointment_location = str(appts[0].get("location") or "") or None
+                elif action_res.tool_name in ("schedule_appointment", "reschedule_appointment"):
+                    session.last_appointment_code = str(action_res.result.get("appointment_code") or "") or None
+                    session.last_appointment_date = str(action_res.result.get("date") or "") or None
+                    session.last_appointment_location = str(action_res.result.get("location") or "") or None
                 elif action_res.tool_name == "summarize_antenatal_visits":
                     visits = action_res.result.get("visits") or []
                     if visits and isinstance(visits[0], dict):
                         session.last_visit_date = str(visits[0].get("visit_date") or "") or None
                         session.last_visit_id = str(visits[0].get("visit_id") or "") or None
+                elif action_res.tool_name == "get_cohort_risk_status":
+                    ordered_ids = action_res.result.get("ordered_patient_ids") or []
+                    if isinstance(ordered_ids, list) and ordered_ids:
+                        session.last_patient_list = [str(pid) for pid in ordered_ids[:20]]
+                elif action_res.tool_name == "search_assigned_mothers":
+                    mothers = action_res.result.get("mothers") or []
+                    if isinstance(mothers, list) and mothers:
+                        session.last_patient_list = [
+                            str(m.get("patient_id"))
+                            for m in mothers[:20]
+                            if isinstance(m, dict) and m.get("patient_id")
+                        ]
+                elif action_res.tool_name == "identify_pending_followups":
+                    pending_rows = action_res.result.get("patients") or []
+                    if isinstance(pending_rows, list) and pending_rows:
+                        session.last_patient_list = [
+                            str(m.get("patient_id"))
+                            for m in pending_rows[:20]
+                            if isinstance(m, dict) and m.get("patient_id")
+                        ]
+                elif action_res.tool_name == "get_patient_ml_risk":
+                    pid_val = action_res.result.get("patient_id")
+                    if pid_val:
+                        session.active_patient_id = str(pid_val)
             self._audit(
                 conversation_id=conversation_id,
                 actor_id=identity.actor.actor_id,
@@ -1280,7 +1407,15 @@ class AgentOrchestrator:
                     ),
                     prompt_version=SYSTEM_PROMPT_VERSION,
                 )
-                generated = self.llm_provider.generate_response(gen_req)
+                if _stream_delta_cb is not None:
+                    pieces: list[str] = []
+                    for piece in self.llm_provider.stream_response(gen_req):
+                        if piece:
+                            pieces.append(piece)
+                            _stream_delta_cb(piece)
+                    generated = "".join(pieces)
+                else:
+                    generated = self.llm_provider.generate_response(gen_req)
                 if generated.strip():
                     candidate_reply = generated
             except (ProviderNotConfiguredError, ProviderRequestError):
@@ -1373,3 +1508,74 @@ class AgentOrchestrator:
             ),
             source_references=sources,
         )
+
+    def handle_turn_stream(
+        self,
+        *,
+        identity: TrustedActorIdentity | None,
+        conversation_id: str,
+        user_message: str,
+        preferred_language: str | None = None,
+        confirmation_token: str | None = None,
+        is_online: bool = True,
+        reported_danger_signs: Sequence[str] | None = None,
+    ) -> Iterator[dict[str, Any]]:
+        """Execute one turn while yielding progressive text deltas before final verified envelope."""
+        yield {"event": "status", "phase": "thinking"}
+
+        events_q: queue.Queue[tuple[str, Any]] = queue.Queue()
+        emitted_tokens = False
+
+        def on_delta(piece: str) -> None:
+            events_q.put(("delta", piece))
+
+        def _worker() -> None:
+            try:
+                res = self.handle_turn(
+                    identity=identity,
+                    conversation_id=conversation_id,
+                    user_message=user_message,
+                    preferred_language=preferred_language,
+                    confirmation_token=confirmation_token,
+                    is_online=is_online,
+                    reported_danger_signs=reported_danger_signs,
+                    _stream_delta_cb=on_delta,
+                )
+                events_q.put(("done", res))
+            except Exception as exc:  # pragma: no cover - defensive guard
+                events_q.put(("error", exc))
+
+        worker = threading.Thread(target=_worker, daemon=True)
+        worker.start()
+
+        seq = 0
+        final_response: AssistantTurnResponse | None = None
+        while True:
+            kind, payload = events_q.get()
+            if kind == "delta":
+                emitted_tokens = True
+                seq += 1
+                yield {"event": "text_delta", "delta": str(payload), "sequence": seq}
+            elif kind == "done":
+                final_response = payload
+                break
+            elif kind == "error":
+                raise payload
+
+        worker.join(timeout=1.0)
+        assert final_response is not None
+
+        # If turn returned via non-streaming path (danger sign, confirmation, clarification, fallback),
+        # emit smooth progressive phrase slices so UI & streaming TTS work uniformly.
+        if not emitted_tokens and final_response.reply_text.strip():
+            words = final_response.reply_text.split(" ")
+            buf: list[str] = []
+            for idx, word in enumerate(words):
+                buf.append(word)
+                if len(buf) >= 5 or idx == len(words) - 1:
+                    chunk = " ".join(buf) + (" " if idx < len(words) - 1 else "")
+                    buf.clear()
+                    seq += 1
+                    yield {"event": "text_delta", "delta": chunk, "sequence": seq}
+
+        yield {"event": "final", "response": final_response.model_dump()}

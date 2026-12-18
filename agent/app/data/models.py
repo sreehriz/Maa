@@ -40,6 +40,19 @@ class PatientRecordDTO(BaseModel):
     version: int = 1
     sync_status: SyncStatus = "local-only"
     is_synthetic_demo: bool = False
+    age_years: int | None = None
+    parity: int | None = None
+    gravida: int | None = None
+    anc_visits_count: int | None = None
+    systolic_bp: int | None = None
+    diastolic_bp: int | None = None
+    blood_sugar_mmol: float | None = None
+    body_temp_f: float | None = None
+    heart_rate_bpm: int | None = None
+    haemoglobin_g_dl: float | None = None
+    last_measured_at_utc: str | None = None
+    warning_indicators: list[str] = Field(default_factory=list)
+    measurements_are_synthetic: bool = False
 
 
 class AntenatalVisitDTO(BaseModel):
@@ -81,6 +94,19 @@ class AppointmentDTO(BaseModel):
     notes: str | None = None
     updated_at_utc: str = ""
     sync_status: SyncStatus = "local-only"
+
+
+class AppointmentSlotDTO(BaseModel):
+    """Clinic appointment availability slot derived from verified schedule data."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    slot_id: str
+    date: str
+    appointment_time: str
+    location: str
+    appointment_type: str = "antenatal-checkup"
+    available: bool = True
 
 
 class ReminderDTO(BaseModel):
@@ -154,13 +180,32 @@ class OfflineReminderSyncItem(BaseModel):
     idempotency_key: str | None = Field(default=None, max_length=80)
 
 
+class OfflinePatientSyncItem(BaseModel):
+    """PII-minimized patient roster sync item (never accepts mobile phone, Aadhaar, email, or address)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    patient_id: str = Field(..., min_length=2, max_length=32)
+    full_name: str = Field(..., min_length=1, max_length=120)
+    village: str = Field(default="", max_length=120)
+    gestational_week: int | None = Field(default=None, ge=1, le=45)
+    trimester: str | None = Field(default=None, max_length=32)
+    edd: str | None = Field(default=None, max_length=32)
+    assigned_asha_id: str = Field(..., min_length=2, max_length=32)
+    care_status: str = Field(default="routine", max_length=32)
+    next_visit: str = Field(default="Pending", max_length=64)
+    record_status: Literal["active", "archived"] = "active"
+    client_updated_at_utc: str = Field(..., min_length=10, max_length=64)
+    version: int = Field(default=1, ge=1)
+
+
 class SyncItemOutcome(BaseModel):
     """Explicit outcome per offline record synced against server state."""
 
     model_config = ConfigDict(extra="forbid")
 
     client_record_id: str
-    record_kind: Literal["visit", "reminder"]
+    record_kind: Literal["visit", "reminder", "patient"]
     sync_status: SyncStatus
     outcome: Literal["synced", "idempotent_replay", "conflict_rejected", "failed_sync"]
     server_record_id: str | None = None

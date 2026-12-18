@@ -10,7 +10,7 @@ import type {
   AssistantActionRecord,
   AssistantActorIdentity,
   AssistantChatMessage,
-  AssistantLanguageCode,
+  AssistantLanguagePreference,
   AssistantPortalType,
   AssistantTurnResponse,
   StoredAssistantConversation,
@@ -136,7 +136,7 @@ export function createAssistantHistoryStore(
   function createEmptyConversation(
     actor: AssistantActorIdentity,
     portal: AssistantPortalType,
-    preferredLanguage: AssistantLanguageCode = 'en'
+    preferredLanguage: AssistantLanguagePreference = 'auto'
   ): StoredAssistantConversation {
     const nowIso = new Date(nowFn()).toISOString();
     const randomPart = Math.random().toString(36).slice(2, 8);

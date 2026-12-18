@@ -17,7 +17,7 @@ import type {
   AssistantActorIdentity,
   AssistantChatMessage,
   AssistantHealthResponse,
-  AssistantLanguageCode,
+  AssistantLanguagePreference,
   AssistantPortalType,
   StoredAssistantConversation,
 } from '@/types/assistant';
@@ -42,6 +42,7 @@ export const MOTHER_STARTER_PROMPTS: AssistantStarterPrompt[] = [
 ];
 
 export const ASHA_STARTER_PROMPTS: AssistantStarterPrompt[] = [
+  { label: 'Mothers at risk today', prompt: 'Are any mothers at risk today?' },
   { label: 'Pending follow-ups', prompt: 'Which mothers need follow-up?' },
   { label: 'Assigned mothers', prompt: 'Show my assigned mothers.' },
   { label: 'Checkup summary', prompt: 'Summarize previous antenatal visits for P001.' },
@@ -66,7 +67,7 @@ export function createInitialAssistantState(params: {
   portal: AssistantPortalType;
   actor: AssistantActorIdentity;
   storage?: StorageLike | null;
-  preferredLanguage?: AssistantLanguageCode;
+  preferredLanguage?: AssistantLanguagePreference;
   isOnline?: boolean;
 }): AssistantControllerState {
   const store = createAssistantHistoryStore(params.storage);
@@ -76,7 +77,7 @@ export function createInitialAssistantState(params: {
     store.createEmptyConversation(
       params.actor,
       params.portal,
-      params.preferredLanguage ?? 'en'
+      params.preferredLanguage ?? 'auto'
     );
 
   const lastEsc = [...active.messages]
@@ -117,6 +118,8 @@ export async function sendAssistantTurn(params: {
   storage?: StorageLike | null;
   confirmationToken?: string;
   sourceMessageIdForConfirmation?: string;
+  onStreamDelta?: (delta: string, accumulatedText: string) => void;
+  streamSignal?: AbortSignal;
 }): Promise<AssistantControllerState> {
   const trimmed = params.inputText.trim();
   if (!trimmed) {
@@ -162,13 +165,29 @@ export async function sendAssistantTurn(params: {
   };
 
   try {
-    const response = await params.apiClient.sendMessage({
-      actor: params.state.actor,
-      conversationId: params.state.activeConversation.conversationId,
-      message: trimmed,
-      preferredLanguage: params.state.activeConversation.preferredLanguage,
-      confirmationToken: params.confirmationToken,
-    });
+    const canStream =
+      Boolean(params.onStreamDelta) && typeof params.apiClient.sendMessageStream === 'function';
+    const response = canStream
+      ? await params.apiClient.sendMessageStream(
+          {
+            actor: params.state.actor,
+            conversationId: params.state.activeConversation.conversationId,
+            message: trimmed,
+            preferredLanguage: params.state.activeConversation.preferredLanguage,
+            confirmationToken: params.confirmationToken,
+          },
+          {
+            onTextDelta: params.onStreamDelta,
+            signal: params.streamSignal,
+          }
+        )
+      : await params.apiClient.sendMessage({
+          actor: params.state.actor,
+          conversationId: params.state.activeConversation.conversationId,
+          message: trimmed,
+          preferredLanguage: params.state.activeConversation.preferredLanguage,
+          confirmationToken: params.confirmationToken,
+        });
 
     const assistantMsg: AssistantChatMessage = {
       id: response.message_id || makeMessageId('ast'),

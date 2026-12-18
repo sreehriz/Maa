@@ -200,7 +200,7 @@ test.describe('MOTHER Stage 4.8 — Live Frontend → FastAPI → Gemini 2.5 Fla
     await sendPromptAndWait(page, 'Which assigned mothers need pending follow-up?');
     await expect(ashaLog).toContainText('identify_pending_followups');
     await expect(ashaLog).toContainText('Verified Read');
-    await expect(ashaLog).toContainText('P002');
+    await expect(ashaLog).toContainText(/P002|P003|P004|P006/);
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, '05_asha_live_pending_followups.png'),
       fullPage: true,

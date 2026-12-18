@@ -12,7 +12,7 @@ from agent.app.providers.speech_to_text.openai_compatible_stt import (
     create_stt_provider_from_env,
 )
 from agent.app.providers.text_to_speech.base_provider import TextToSpeechProvider
-from agent.app.providers.text_to_speech.openai_compatible_tts import (
+from agent.app.providers.text_to_speech.provider_factory import (
     create_tts_provider_from_env,
 )
 
@@ -136,6 +136,8 @@ class LanguageRouter:
         if not raw:
             return None
         token = raw.strip().lower()
+        if token in ("auto", "detect"):
+            return None
         return _LANGUAGE_ALIASES.get(token)
 
     @staticmethod
@@ -217,6 +219,9 @@ class LanguageRouter:
             if c is not None
         ]
         for hint in script_hints:
+            # Tulu commonly uses Kannada script; do not tag Tulu as Kannada+Tulu mixed language
+            if llm_code == "tcy" and hint == "kn":
+                continue
             if hint not in normalized_mixed and (llm_code and hint != llm_code):
                 normalized_mixed.append(hint)
 

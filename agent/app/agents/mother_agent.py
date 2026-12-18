@@ -11,6 +11,10 @@ MOTHER_AGENT_CONFIG = RoleAgentConfig(
     allowed_tool_names=(
         "get_patient_profile",
         "list_appointments",
+        "check_appointment_availability",
+        "schedule_appointment",
+        "reschedule_appointment",
+        "cancel_appointment",
         "summarize_antenatal_visits",
         "list_reminders",
         "create_reminder",

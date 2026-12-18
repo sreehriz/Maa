@@ -45,6 +45,7 @@ class MlServiceRegistry:
                 self._services[key] = factory()
             except Exception:
                 # Never store or forward exception path details to callers
+                
                 self._unavailable_reasons[key] = "model_artifact_unavailable"
 
     def get_service(self, service_key: str) -> Any | None:
@@ -272,7 +273,11 @@ def create_app(
             build_clinical_governance_router,
         )
         from agent.app.core.orchestrator import AgentOrchestrator
-        from agent.app.data.dev_seed import build_dev_synthetic_clinic_store
+        from agent.app.data.dev_seed import (
+            build_dev_synthetic_clinic_store,
+            seed_dev_clinic_sqlite_if_empty,
+        )
+        from agent.app.data.sqlite_adapter import SqliteApplicationDataAdapter
         from agent.app.knowledge.governance import ClinicalApprovalWorkflowService
         from agent.app.knowledge.retrieval import ApprovedKnowledgeRepository
 
@@ -281,10 +286,18 @@ def create_app(
             and not os.environ.get("MOTHER_AGENT_DB_PATH", "").strip()
         ):
             active_orchestrator = AgentOrchestrator(
-                data_store=build_dev_synthetic_clinic_store()
+                data_store=build_dev_synthetic_clinic_store(),
+                ml_services=ml_services,
             )
         else:
-            active_orchestrator = AgentOrchestrator()
+            active_orchestrator = AgentOrchestrator(
+                ml_services=ml_services,
+            )
+            if (
+                active_auth.allows_dev_session_endpoint()
+                and isinstance(active_orchestrator.data_adapter, SqliteApplicationDataAdapter)
+            ):
+                seed_dev_clinic_sqlite_if_empty(active_orchestrator.data_adapter)
 
         repo = (
             active_orchestrator.knowledge_retriever

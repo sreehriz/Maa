@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 IntentCategory = Literal[
     "educational_question",
     "patient_record_enquiry",
     "appointment_enquiry",
+    "appointment_scheduling",
     "reminder_creation",
     "antenatal_visit_operation",
     "asha_connection_request",
@@ -83,6 +84,14 @@ class ExecutedOrProposedAction(BaseModel):
         "validation_failed",
     ]
     confirmation_token: str | None = None
+    lifecycle_state: Literal[
+        "planned",
+        "awaiting_confirmation",
+        "executing",
+        "completed",
+        "failed",
+        "pending_external_delivery",
+    ] = "completed"
     summary: str
     result: dict[str, Any] | None = None
 
@@ -154,6 +163,7 @@ class AssistantTurnResponse(BaseModel):
         "error",
     ]
     reply_text: str
+    speech_text: str | None = None
     intent: IntentCategory | None = None
     scope: ScopeClassification | None = None
     language: LanguageMetadata
@@ -163,3 +173,14 @@ class AssistantTurnResponse(BaseModel):
     safety_flags: SafetyFlags = Field(default_factory=SafetyFlags)
     source_references: list[SourceReference] = Field(default_factory=list)
     error_detail: str | None = None
+
+    @model_validator(mode="after")
+    def _populate_speech_text_if_missing(self) -> "AssistantTurnResponse":
+        if self.speech_text is None:
+            from agent.app.voice.speech_normalizer import normalize_for_speech
+
+            self.speech_text = normalize_for_speech(
+                self.reply_text,
+                language_code=self.language.active_language,
+            )
+        return self

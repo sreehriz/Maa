@@ -6,6 +6,7 @@
  * authenticated clients synchronize explicitly via PII-minimized sync envelopes.
  */
 
+import { db, ensureDatabaseOpen } from '@/database/MotherDatabase';
 import type { AntenatalVisitDbRecord, AppointmentDbRecord, NotificationDbRecord } from '@/database/schema';
 import {
   assertCanMutatePatient,
@@ -357,5 +358,138 @@ export const dexieAgentDataAdapter = {
       syncStatus,
       syncPayload,
     };
+  },
+
+  async buildRedactedCohortSyncPayload(
+    actor: AccessActor
+  ): Promise<Array<Record<string, unknown>>> {
+    if (actor.role === 'MOTHER') {
+      return [];
+    }
+    const records =
+      actor.role === 'ASHA_WORKER'
+        ? await motherRepository.getPatientsByAshaWorker(actor.actorId, actor, false)
+        : isSupervisorOrAdmin(actor)
+          ? await motherRepository.getAllPatients(actor, false)
+          : [];
+
+    const prioritized = [...records].sort((a, b) => {
+      const aUser = a.dataOrigin === 'user-created' ? 0 : 1;
+      const bUser = b.dataOrigin === 'user-created' ? 0 : 1;
+      if (aUser !== bUser) return aUser - bUser;
+      return b.updatedAtIso.localeCompare(a.updatedAtIso);
+    });
+
+    return prioritized.slice(0, 100).map((m) => ({
+      patient_id: m.motherId,
+      full_name: m.fullName,
+      village: m.village,
+      gestational_week: m.currentPregnancyWeek,
+      trimester: m.currentTrimester ? `${m.currentTrimester} Trimester` : null,
+      edd: m.estimatedDueDate ?? null,
+      assigned_asha_id: m.assignedAshaId,
+      care_status: m.status,
+      next_visit: m.nextVisitDateLabel || 'Pending',
+      record_status: 'active',
+      client_updated_at_utc: m.updatedAtIso || new Date().toISOString(),
+      version: 1,
+    }));
+  },
+
+  /**
+   * Mirrors verified backend assistant writes back into browser IndexedDB cleanly
+   * so Mother/ASHA Appointments, Reminders, and Overview stay consistent.
+   */
+  async applyVerifiedServerActionResult(
+    actor: AccessActor,
+    action: {
+      tool_name: string;
+      status: string;
+      result?: Record<string, unknown> | null;
+    }
+  ): Promise<void> {
+    if (action.status !== 'executed' || !action.result) return;
+    if (typeof indexedDB === 'undefined') return;
+
+    try {
+      await ensureDatabaseOpen();
+      const res = action.result;
+      const nowIso = new Date().toISOString();
+
+      if (
+        action.tool_name === 'schedule_appointment' ||
+        action.tool_name === 'reschedule_appointment' ||
+        action.tool_name === 'cancel_appointment'
+      ) {
+        const code = String(res.appointment_code || '').trim().toUpperCase();
+        const pid = String(res.patient_id || '').trim().toUpperCase();
+        if (!code || !pid) return;
+        const mother = await motherRepository.getPatientById(pid, actor).catch(() => null);
+        const existingApt = await db.appointments.where('appointmentCode').equals(code).first();
+        const nextDate = String(res.date || existingApt?.appointmentDate || '');
+        const nextStatus = (String(res.status || 'scheduled') as AppointmentDbRecord['status']);
+        const record: AppointmentDbRecord = {
+          ...(existingApt ?? {}),
+          appointmentCode: code,
+          motherId: pid,
+          appointmentDate: nextDate,
+          appointmentTime:
+            typeof res.appointment_time === 'string'
+              ? res.appointment_time
+              : existingApt?.appointmentTime,
+          appointmentType: existingApt?.appointmentType || 'antenatal-checkup',
+          location: String(
+            res.location || existingApt?.location || mother?.healthCentre || 'Sub-Centre'
+          ),
+          assignedAshaId:
+            existingApt?.assignedAshaId || mother?.assignedAshaId || actor.actorId,
+          status: nextStatus,
+          notes: existingApt?.notes || 'Synced from MOTHER assistant',
+          isSyntheticDemo: existingApt?.isSyntheticDemo ?? false,
+          createdAt: existingApt?.createdAt || nowIso,
+          updatedAt: nowIso,
+        };
+        await db.appointments.put(record);
+        if (mother) {
+          await db.mothers
+            .where('motherId')
+            .equals(pid)
+            .modify({
+              nextVisitDateLabel: nextStatus === 'cancelled' ? 'Pending' : nextDate,
+              updatedAt: nowIso,
+            });
+        }
+      } else if (action.tool_name === 'create_reminder') {
+        const pid = String(res.patient_id || actor.actorId).trim().toUpperCase();
+        const title = String(res.title || '').trim();
+        const dueDate = String(res.due_date || '').trim();
+        if (!title) return;
+        await notificationRepository.createNotification({
+          userId: actor.role === 'MOTHER' ? pid : actor.actorId,
+          userRole: actor.role === 'MOTHER' ? 'MOTHER' : 'ASHA_WORKER',
+          motherId: pid,
+          title,
+          message: `Reminder due on ${dueDate} (Mother ${pid}).`,
+          type: 'reminder',
+          isRead: false,
+        });
+      } else if (action.tool_name === 'update_patient_record_notes') {
+        const pid = String(res.patient_id || '').trim().toUpperCase();
+        if (!pid) return;
+        const mother = await motherRepository.getPatientById(pid, actor).catch(() => null);
+        if (mother) {
+          await db.mothers
+            .where('motherId')
+            .equals(pid)
+            .modify({
+              nextVisitDateLabel: String(res.next_visit || mother.nextVisitDateLabel),
+              careStatus: (String(res.care_status || mother.status) as 'routine' | 'follow-up' | 'flagged'),
+              updatedAt: nowIso,
+            });
+        }
+      }
+    } catch {
+      // Never break conversational UI if local Dexie mirror fails
+    }
   },
 };

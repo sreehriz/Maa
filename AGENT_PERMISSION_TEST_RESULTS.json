@@ -1,0 +1,103 @@
+{
+  "generated_at": "2026-12-18T02:55:00+05:30",
+  "scope": "MOTHER Conversational AI 2.0 — Backend RBAC, Confirmation Policy, Clinical Safety, ML Boundary, and Offline Sync Verification",
+  "summary": {
+    "python_agent_suite": {
+      "command": "python -m unittest discover -s agent/tests -v",
+      "total": 120,
+      "passed": 115,
+      "failed": 0,
+      "skipped": 5,
+      "duration_seconds": 45.835,
+      "skip_reason": "Optional live external API / live Gemini voice tests skipped when MOTHER_LLM_LIVE_TEST_ENABLED is unset in offline unittest discovery."
+    },
+    "python_ml_suites": {
+      "ml_api_tests": { "passed": 5, "failed": 0, "duration_seconds": 0.491 },
+      "ml_integration_tests": { "passed": 7, "failed": 0, "duration_seconds": 4.214 },
+      "ml_unit_tests": { "passed": 6, "failed": 0, "duration_seconds": 2.838 }
+    },
+    "chromium_e2e_suite": {
+      "command": "verify_asha_basic_commands.playwright.spec.ts (via run-asha-verify.mjs with FastAPI + gemini-2.5-flash)",
+      "total": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "duration_seconds": 78
+    },
+    "stage_2_5_browser_e2e_inside_agent_tests": {
+      "passed": 4,
+      "failed": 0,
+      "note": "Executed cleanly inside python -m unittest discover -s agent/tests -v (test_00 through test_03)."
+    }
+  },
+  "tool_inventory": {
+    "baseline_registry": "build_default_tool_registry",
+    "baseline_tool_count": 13,
+    "conversational_v2_registry": "build_conversational_tool_registry",
+    "conversational_v2_tool_count": 19,
+    "new_v2_tools": [
+      "check_appointment_availability",
+      "schedule_appointment",
+      "reschedule_appointment",
+      "cancel_appointment",
+      "generate_daily_task_summary",
+      "update_patient_record_notes"
+    ]
+  },
+  "verified_security_and_permission_controls": [
+    {
+      "control": "mother_self_only_data_isolation",
+      "status": "PASS",
+      "tested_by": [
+        "test_agent_stage1.py::test_02_mother_cannot_access_another_mothers_records",
+        "test_agent_stage2_0_workflows.py::test_02_mother_slot_lookup_schedule_reschedule_cancel_and_rbac_isolation",
+        "test_agent_stage2_3_data.py::test_01_mother_self_only_and_unauthorised_access_blocked_at_boundary",
+        "test_agent_stage2_5_auth_security.py::test_06_mother_cross_patient_unassigned_asha_cross_portal_and_concurrency"
+      ]
+    },
+    {
+      "control": "asha_assigned_cohort_enforcement_and_revocation",
+      "status": "PASS",
+      "tested_by": [
+        "test_agent_stage1.py::test_03_asha_cannot_access_unassigned_patients",
+        "test_agent_stage2_0_workflows.py::test_03_asha_daily_task_summary_and_patient_note_update_with_rbac",
+        "test_agent_stage2_3_data.py::test_02_asha_assigned_access_and_revoked_assignment_revalidation",
+        "test_agent_stage4_6_offline_sync.py::test_04_dev_seed_hydrates_all_61_asha_workers_cleanly"
+      ]
+    },
+    {
+      "control": "no_implicit_supervisor_and_fail_closed_prod_auth",
+      "status": "PASS",
+      "tested_by": [
+        "test_agent_stage1.py::test_04_supervisor_permissions_not_implicitly_granted",
+        "test_agent_stage2_5_auth_security.py::test_01_production_startup_fails_closed_when_auth_missing_or_dev",
+        "test_agent_stage2_5_auth_security.py::test_05_oidc_rs256_jwt_verification_and_no_implicit_supervisor"
+      ]
+    },
+    {
+      "control": "single_use_confirmation_token_and_tool_registry_allowlist",
+      "status": "PASS",
+      "tested_by": [
+        "test_agent_stage1.py::test_05_unregistered_tools_cannot_execute",
+        "test_agent_stage4_2_tools_exhaustive.py::test_02_confirmation_token_expiry_single_use_malicious_inputs_and_stale_conflicts",
+        "verify_asha_basic_commands.playwright.spec.ts::ok 3 (Slot Picker -> Confirm & Proceed)"
+      ]
+    },
+    {
+      "control": "clinical_safety_danger_sign_override_and_rag_provenance",
+      "status": "PASS",
+      "tested_by": [
+        "test_agent_stage2_1_llm.py::test_12_danger_sign_precedence_never_waits_for_slow_or_offline_llm",
+        "test_agent_stage4_3_clinical_safety_approval.py (4/4 tests)",
+        "test_agent_stage4_3_rag_audit.py (2/2 tests)"
+      ]
+    },
+    {
+      "control": "security_headers_rate_limit_cors_and_zero_frontend_secrets",
+      "status": "PASS",
+      "tested_by": [
+        "test_agent_stage4_5_security_hardening.py (4/4 tests)"
+      ]
+    }
+  ]
+}

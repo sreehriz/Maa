@@ -105,6 +105,31 @@ class PatientAssignmentRegistry:
             p.strip().upper() for p in patient_ids
         )
 
+    def get_owner_asha(self, patient_id: str) -> str | None:
+        """Return the owning ASHA worker ID for patient_id if assigned in registry."""
+        clean_pid = patient_id.strip().upper()
+        for wid, pids in self._worker_to_patients.items():
+            if clean_pid in pids:
+                return wid
+        return None
+
+    def assign_patient(self, worker_id: str, patient_id: str) -> None:
+        """Assign patient_id cleanly to worker_id while removing stale worker mappings."""
+        clean_wid = worker_id.strip().upper()
+        clean_pid = patient_id.strip().upper()
+        if not clean_wid or not clean_pid:
+            return
+        for existing_wid, pids in list(self._worker_to_patients.items()):
+            if existing_wid != clean_wid and clean_pid in pids:
+                self._worker_to_patients[existing_wid] = tuple(
+                    p for p in pids if p != clean_pid
+                )
+        current = list(self._worker_to_patients.get(clean_wid, ()))
+        if clean_pid not in current:
+            current.append(clean_pid)
+        self._worker_to_patients[clean_wid] = tuple(current)
+        self._patient_ids.add(clean_pid)
+
 
 def _b64url_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")

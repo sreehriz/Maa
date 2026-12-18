@@ -199,6 +199,10 @@ class ApprovedKnowledgeRepository(KnowledgeRetriever):
                 and matched_exact == ["care"]
             ):
                 continue
+            if parent.document_kind == "app_documentation":
+                kw_words = {str(kw).strip().lower() for kw in chunk.keywords}
+                if not any(tok in kw_words for tok in tokens):
+                    continue
 
             missing_clinician_attestation = (
                 parent.document_kind == "clinical_protocol"

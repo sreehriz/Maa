@@ -1,0 +1,83 @@
+{
+  "generated_at": "2026-12-18T04:20:00+05:30",
+  "scope": "MOTHER — Native Female Voice Implementation for Malayalam (ml) & Kannada (kn)",
+  "configured_tts_provider": {
+    "provider": "edge_neural",
+    "model": "edge-neural-native",
+    "voice_ids": {
+      "malayalam_ml": "ml-IN-SobhanaNeural",
+      "kannada_kn": "kn-IN-SapnaNeural",
+      "hindi_hi": "hi-IN-SwaraNeural",
+      "english_en": "en-IN-NeerjaNeural",
+      "tulu_tcy": null
+    },
+    "streaming_supported": false,
+    "replaceable_adapters_implemented": [
+      "EdgeNeuralTTSProvider (ml-IN-SobhanaNeural, kn-IN-SapnaNeural, hi-IN-SwaraNeural, en-IN-NeerjaNeural)",
+      "GeminiMultimodalTTSProvider (gemini-2.5-flash-preview-tts: Aoede, Kore, Zephyr)",
+      "AzureSpeechTTSProvider (ml-IN-SobhanaNeural, kn-IN-SapnaNeural, hi-IN-SwaraNeural, en-IN-NeerjaNeural)",
+      "GoogleCloudTTSProvider (ml-IN-Chirp3-HD-Aoede/Wavenet-C, kn-IN-Chirp3-HD-Aoede/Wavenet-A/Wavenet-C)",
+      "OpenAICompatibleTTSProvider (voice=nova)",
+      "NullUnconfiguredTTSProvider"
+    ]
+  },
+  "live_malayalam_and_kannada_benchmark": {
+    "command": "$env:MOTHER_LLM_LIVE_TEST_ENABLED='true'; python -m unittest agent/tests/test_agent_ml_kn_native_voice.py -v",
+    "status": "PASS",
+    "tests_passed": 4,
+    "tests_failed": 0,
+    "total_duration_seconds": 27.415,
+    "malayalam_ml": [
+      { "category": "greetings", "voice_id": "ml-IN-SobhanaNeural", "audio_bytes": 34992, "latency_ms": 1124, "stt_detected": "ml", "stt_confidence": 0.95 },
+      { "category": "everyday_conversation", "voice_id": "ml-IN-SobhanaNeural", "audio_bytes": 25920, "latency_ms": 884 },
+      { "category": "pregnancy_education", "voice_id": "ml-IN-SobhanaNeural", "audio_bytes": 48528, "latency_ms": 1108, "stt_detected": "ml", "stt_confidence": 0.99 },
+      { "category": "appointment_scheduling", "voice_id": "ml-IN-SobhanaNeural", "audio_bytes": 45504, "latency_ms": 981 },
+      { "category": "health_reminders", "voice_id": "ml-IN-SobhanaNeural", "audio_bytes": 24336, "latency_ms": 887 },
+      { "category": "maternal_warning_signs", "voice_id": "ml-IN-SobhanaNeural", "audio_bytes": 42624, "latency_ms": 1018, "stt_detected": "ml", "stt_confidence": 1.0 },
+      { "category": "asha_worker_communication", "voice_id": "ml-IN-SobhanaNeural", "audio_bytes": 27648, "latency_ms": 973 }
+    ],
+    "kannada_kn": [
+      { "category": "greetings", "voice_id": "kn-IN-SapnaNeural", "audio_bytes": 34848, "latency_ms": 1058, "stt_detected": "kn", "stt_confidence": 1.0 },
+      { "category": "everyday_conversation", "voice_id": "kn-IN-SapnaNeural", "audio_bytes": 28512, "latency_ms": 863 },
+      { "category": "pregnancy_education", "voice_id": "kn-IN-SapnaNeural", "audio_bytes": 48384, "latency_ms": 892, "stt_detected": "kn", "stt_confidence": 0.95 },
+      { "category": "appointment_scheduling", "voice_id": "kn-IN-SapnaNeural", "audio_bytes": 47088, "latency_ms": 913 },
+      { "category": "health_reminders", "voice_id": "kn-IN-SapnaNeural", "audio_bytes": 26208, "latency_ms": 997 },
+      { "category": "maternal_warning_signs", "voice_id": "kn-IN-SapnaNeural", "audio_bytes": 38736, "latency_ms": 900, "stt_detected": "kn", "stt_confidence": 1.0 },
+      { "category": "asha_worker_communication", "voice_id": "kn-IN-SapnaNeural", "audio_bytes": 30672, "latency_ms": 1075 }
+    ]
+  },
+  "regression_test_results": {
+    "typescript_and_vite_build": { "status": "PASS", "errors": 0, "build_duration_seconds": 2.5 },
+    "node_js_unit_suites": {
+      "run_stage20_voice_tests": { "passed": 6, "failed": 0, "duration_ms": 281.0899 },
+      "run_stage24_tests": { "passed": 5, "failed": 0, "duration_ms": 283.5893 },
+      "run_stage35_voice_tests": { "passed": 5, "failed": 0, "duration_ms": 186.4759 },
+      "run_stage46_sync_tests": { "passed": 2, "failed": 0, "duration_ms": 292.789 }
+    },
+    "python_agent_suite": {
+      "command": "python -m unittest discover -s agent/tests -v",
+      "total": 124,
+      "passed": 118,
+      "failed": 0,
+      "skipped": 6,
+      "duration_seconds": 47.564
+    },
+    "python_ml_suites": {
+      "ml_api_tests": { "passed": 5, "failed": 0, "duration_seconds": 0.474 },
+      "ml_integration_tests": { "passed": 7, "failed": 0, "duration_seconds": 2.597 },
+      "ml_unit_tests": { "passed": 6, "failed": 0, "duration_seconds": 2.399 }
+    },
+    "chromium_playwright_live_e2e": {
+      "command": "verify_asha_basic_commands.playwright.spec.ts (via run-asha-verify.mjs)",
+      "passed": 3,
+      "failed": 0,
+      "duration_seconds": 72,
+      "malayalam_read_aloud_verified": "POST /api/assistant/voice/synthesize HTTP 200 (ml-IN-SobhanaNeural, audio/mpeg)"
+    }
+  },
+  "quality_and_readiness_limitations": [
+    "Human listening evaluation by native Malayalam and Kannada mothers and ASHA workers for pronunciation clarity, conversational warmth, and noisy-background STT accuracy is PENDING and required before production clinical launch.",
+    "Google Gemini TTS Free Tier (10 requests/day) hit HTTP 429 RESOURCE_EXHAUSTED during testing; edge_neural avoids daily caps cleanly in dev while paid Azure AI Speech or Google Cloud TTS is recommended for production SLAs.",
+    "Tulu (tcy) voice recognition and synthesis remain disabled and unverified (text fallback only)."
+  ]
+}

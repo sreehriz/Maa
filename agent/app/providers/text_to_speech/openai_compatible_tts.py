@@ -29,7 +29,7 @@ class OpenAICompatibleTTSConfig:
     provider_name: str
     base_url: str
     model_name: str
-    voice_id: str = "alloy"
+    voice_id: str = "nova"
     api_key: SecretStr | None = None
     timeout_seconds: float = 20.0
     tulu_verified: bool = False
@@ -94,6 +94,7 @@ class OpenAICompatibleTTSProvider(TextToSpeechProvider):
         *,
         language_code: str,
         offline: bool = False,
+        voice_override: str | None = None,
     ) -> SynthesisResult:
         if offline:
             raise TTSProviderUnavailableError(
@@ -112,10 +113,11 @@ class OpenAICompatibleTTSProvider(TextToSpeechProvider):
             if secret:
                 headers["Authorization"] = f"Bearer {secret}"
 
+        selected_voice = (voice_override or "").strip() or self._config.voice_id
         endpoint = f"{self._config.base_url}/audio/speech"
         body = {
             "model": self._config.model_name,
-            "voice": self._config.voice_id,
+            "voice": selected_voice,
             "input": clean_text[:2000],
             "response_format": "mp3",
         }
@@ -139,7 +141,7 @@ class OpenAICompatibleTTSProvider(TextToSpeechProvider):
             audio_bytes=resp.content,
             mime_type=resp.headers.get("content-type", "audio/mpeg"),
             language_code=language_code.strip().lower(),
-            voice_id=self._config.voice_id,
+            voice_id=selected_voice,
         )
 
 
@@ -148,27 +150,9 @@ def create_tts_provider_from_env(
     *,
     http_client: httpx.Client | None = None,
 ) -> TextToSpeechProvider:
-    """Resolve TTS provider safely from env, defaulting to NullUnconfiguredTTSProvider."""
-    env = os.environ if environ is None else environ
-    raw = env.get("MOTHER_TTS_PROVIDER", "").strip().lower()
-    if raw in ("", "none", "null", "unconfigured"):
-        return NullUnconfiguredTTSProvider()
-    if raw in ("openai", "openai_compatible"):
-        base_url = env.get("MOTHER_TTS_BASE_URL", "").strip() or "https://api.openai.com/v1"
-        model = env.get("MOTHER_TTS_MODEL", "").strip() or "gpt-4o-mini-tts"
-        voice = env.get("MOTHER_TTS_VOICE", "").strip() or "alloy"
-        api_key = env.get("MOTHER_TTS_API_KEY", "").strip() or env.get("MOTHER_LLM_API_KEY", "").strip()
-        if not is_loopback_url(base_url) and not api_key:
-            return NullUnconfiguredTTSProvider()
-        return OpenAICompatibleTTSProvider(
-            OpenAICompatibleTTSConfig(
-                provider_name=raw,
-                base_url=base_url,
-                model_name=model,
-                voice_id=voice,
-                api_key=SecretStr(api_key) if api_key else None,
-                tulu_verified=env.get("MOTHER_TTS_TULU_VERIFIED", "").lower() == "true",
-            ),
-            http_client=http_client,
-        )
-    return NullUnconfiguredTTSProvider()
+    """Resolve TTS provider safely from env via replaceable multi-provider factory."""
+    from agent.app.providers.text_to_speech.provider_factory import (
+        create_tts_provider_from_env as _factory_resolve,
+    )
+
+    return _factory_resolve(environ, http_client=http_client)

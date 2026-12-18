@@ -5,12 +5,19 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Sequence
 
-from agent.app.data.base_adapter import ApplicationDataAdapter
+from agent.app.data.base_adapter import (
+    ApplicationDataAdapter,
+    assemble_daily_task_summary,
+    build_verified_clinic_slots,
+)
 from agent.app.data.models import (
     AntenatalVisitDTO,
     AppointmentDTO,
+    AppointmentSlotDTO,
     DataAccessDeniedError,
+    DataConflictError,
     DuplicateSubmissionError,
+    OfflinePatientSyncItem,
     OfflineReminderSyncItem,
     OfflineVisitSyncItem,
     PatientRecordDTO,
@@ -48,6 +55,19 @@ class InMemoryApplicationDataAdapter(ApplicationDataAdapter):
             version=int(rec.get("version", 1)),
             sync_status=rec.get("sync_status", "local-only"),
             is_synthetic_demo=bool(rec.get("is_synthetic_demo", False)),
+            age_years=rec.get("age_years"),
+            parity=rec.get("parity"),
+            gravida=rec.get("gravida"),
+            anc_visits_count=rec.get("anc_visits_count"),
+            systolic_bp=rec.get("systolic_bp"),
+            diastolic_bp=rec.get("diastolic_bp"),
+            blood_sugar_mmol=rec.get("blood_sugar_mmol"),
+            body_temp_f=rec.get("body_temp_f"),
+            heart_rate_bpm=rec.get("heart_rate_bpm"),
+            haemoglobin_g_dl=rec.get("haemoglobin_g_dl"),
+            last_measured_at_utc=rec.get("last_measured_at_utc"),
+            warning_indicators=list(rec.get("warning_indicators") or []),
+            measurements_are_synthetic=bool(rec.get("measurements_are_synthetic", False)),
         )
 
     def _to_visit_dto(self, raw: dict[str, Any]) -> AntenatalVisitDTO:
@@ -532,12 +552,93 @@ class InMemoryApplicationDataAdapter(ApplicationDataAdapter):
         actor: AccessActorContext,
         visits: Sequence[OfflineVisitSyncItem] = (),
         reminders: Sequence[OfflineReminderSyncItem] = (),
+        patients: Sequence[OfflinePatientSyncItem] = (),
         supervisor_explicitly_authorized: bool = False,
     ) -> SyncBatchResult:
         outcomes: list[SyncItemOutcome] = []
         synced_count = 0
         conflict_count = 0
         failed_count = 0
+
+        for pat_item in patients:
+            clean_pid = pat_item.patient_id.strip().upper()
+            clean_asha = pat_item.assigned_asha_id.strip().upper()
+            try:
+                if actor.role == "MOTHER":
+                    raise DataAccessDeniedError(
+                        "Mother accounts cannot sync cohort patient rosters."
+                    )
+                if actor.role in ("SUPERVISOR", "ADMIN") and not supervisor_explicitly_authorized:
+                    raise DataAccessDeniedError(
+                        "Supervisor roster sync requires explicit authorization."
+                    )
+                if actor.role == "ASHA_WORKER":
+                    if clean_asha != actor.actor_id.strip().upper():
+                        raise DataAccessDeniedError(
+                            "ASHA workers may only sync patients assigned to their own ID."
+                        )
+                    self.authorize_patient_access(
+                        actor=actor,
+                        patient_id=clean_pid,
+                        supervisor_explicitly_authorized=False,
+                        record_assigned_asha_id=clean_asha,
+                    )
+
+                existing = self.store.patients.get(clean_pid)
+                existing_ver = int(existing.get("version", 1)) if existing else 0
+                if existing and pat_item.version < existing_ver:
+                    conflict_count += 1
+                    outcomes.append(
+                        SyncItemOutcome(
+                            client_record_id=clean_pid,
+                            record_kind="patient",
+                            sync_status="failed-sync",
+                            outcome="conflict_rejected",
+                            detail="Newer server patient profile exists; stale update skipped.",
+                        )
+                    )
+                    continue
+
+                self.store.patients[clean_pid] = {
+                    **(existing or {}),
+                    "full_name": pat_item.full_name.strip(),
+                    "village": pat_item.village.strip(),
+                    "gestational_week": pat_item.gestational_week,
+                    "trimester": pat_item.trimester,
+                    "edd": pat_item.edd,
+                    "assigned_asha_id": clean_asha,
+                    "status": pat_item.care_status,
+                    "next_visit": pat_item.next_visit,
+                    "record_status": pat_item.record_status,
+                    "updated_at_utc": pat_item.client_updated_at_utc,
+                    "version": max(existing_ver, pat_item.version),
+                    "sync_status": "synced",
+                    "is_synthetic_demo": bool(
+                        existing.get("is_synthetic_demo", False) if existing else False
+                    ),
+                }
+                synced_count += 1
+                outcomes.append(
+                    SyncItemOutcome(
+                        client_record_id=clean_pid,
+                        record_kind="patient",
+                        sync_status="synced",
+                        outcome="synced",
+                        server_record_id=clean_pid,
+                        detail="Patient roster entry synchronized.",
+                    )
+                )
+            except (DataAccessDeniedError, ValueError) as exc:
+                failed_count += 1
+                outcomes.append(
+                    SyncItemOutcome(
+                        client_record_id=clean_pid,
+                        record_kind="patient",
+                        sync_status="failed-sync",
+                        outcome="failed_sync",
+                        detail=str(exc),
+                    )
+                )
 
         for item in visits:
             try:
@@ -675,3 +776,303 @@ class InMemoryApplicationDataAdapter(ApplicationDataAdapter):
             failed_count=failed_count,
             outcomes=outcomes,
         )
+
+    def check_appointment_availability(
+        self,
+        *,
+        actor: AccessActorContext,
+        patient_id: str,
+        preferred_date: str | None = None,
+        days_ahead: int = 7,
+        supervisor_explicitly_authorized: bool = False,
+    ) -> list[AppointmentSlotDTO]:
+        raw_pat = self.store.patients.get(patient_id.strip().upper())
+        clean_pid = self.authorize_patient_access(
+            actor=actor,
+            patient_id=patient_id,
+            supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+            record_assigned_asha_id=raw_pat.get("assigned_asha_id") if raw_pat else None,
+        )
+        booked = self.list_appointments(
+            actor=actor,
+            patient_id=clean_pid,
+            supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+        )
+        village = str(raw_pat.get("village", "")) if raw_pat else ""
+        location = f"{village} Sub-Centre".strip() if village else "Primary Health Centre (PHC)"
+        return build_verified_clinic_slots(
+            location=location,
+            booked_appointments=booked,
+            preferred_date=preferred_date,
+            days_ahead=days_ahead,
+        )
+
+    def schedule_appointment(
+        self,
+        *,
+        actor: AccessActorContext,
+        patient_id: str,
+        date: str,
+        appointment_time: str,
+        appointment_type: str = "antenatal-checkup",
+        location: str = "",
+        notes: str = "",
+        idempotency_key: str | None = None,
+        supervisor_explicitly_authorized: bool = False,
+    ) -> AppointmentDTO:
+        raw_pat = self.store.patients.get(patient_id.strip().upper())
+        clean_pid = self.authorize_patient_access(
+            actor=actor,
+            patient_id=patient_id,
+            supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+            record_assigned_asha_id=raw_pat.get("assigned_asha_id") if raw_pat else None,
+        )
+        clean_time = appointment_time.strip()
+        for existing in self.store.appointments:
+            if idempotency_key and existing.get("idempotency_key") == idempotency_key:
+                raise DuplicateSubmissionError("This appointment request was already scheduled.")
+            if (
+                str(existing.get("patient_id", "")).upper() == clean_pid
+                and str(existing.get("date", "")) == date
+                and str(existing.get("appointment_time") or "").strip().upper() == clean_time.upper()
+                and existing.get("status") != "cancelled"
+            ):
+                raise DuplicateSubmissionError(
+                    f"An appointment on {date} at {clean_time} is already scheduled."
+                )
+
+        village = str(raw_pat.get("village", "")) if raw_pat else ""
+        resolved_loc = location.strip() or (
+            f"{village} Sub-Centre".strip() if village else "Primary Health Centre (PHC)"
+        )
+        apt_code = f"APT-{len(self.store.appointments) + 1:04d}"
+        now_iso = datetime.now(timezone.utc).isoformat()
+        record = {
+            "appointment_code": apt_code,
+            "patient_id": clean_pid,
+            "date": date,
+            "appointment_time": clean_time,
+            "appointment_type": appointment_type,
+            "location": resolved_loc,
+            "assigned_asha_id": str(raw_pat.get("assigned_asha_id", "")) if raw_pat else "",
+            "status": "scheduled",
+            "notes": notes.strip() or f"Booked via MOTHER assistant ({actor.role})",
+            "updated_at_utc": now_iso,
+            "sync_status": "local-only",
+            "idempotency_key": idempotency_key,
+        }
+        self.store.appointments.append(record)
+        if raw_pat is not None:
+            raw_pat["next_visit"] = date
+            raw_pat["updated_at_utc"] = now_iso
+            raw_pat["version"] = int(raw_pat.get("version", 1)) + 1
+        return AppointmentDTO(
+            appointment_code=apt_code,
+            patient_id=clean_pid,
+            date=date,
+            appointment_time=clean_time,
+            appointment_type=appointment_type,
+            location=resolved_loc,
+            assigned_asha_id=record["assigned_asha_id"],
+            status="scheduled",
+            notes=record["notes"],
+            updated_at_utc=now_iso,
+            sync_status="local-only",
+        )
+
+    def reschedule_appointment(
+        self,
+        *,
+        actor: AccessActorContext,
+        patient_id: str,
+        appointment_code: str,
+        new_date: str,
+        new_time: str | None = None,
+        location: str | None = None,
+        reason: str = "",
+        supervisor_explicitly_authorized: bool = False,
+    ) -> AppointmentDTO:
+        raw_pat = self.store.patients.get(patient_id.strip().upper())
+        clean_pid = self.authorize_patient_access(
+            actor=actor,
+            patient_id=patient_id,
+            supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+            record_assigned_asha_id=raw_pat.get("assigned_asha_id") if raw_pat else None,
+        )
+        target_code = appointment_code.strip().upper()
+        matched = next(
+            (
+                a
+                for a in self.store.appointments
+                if str(a.get("appointment_code", "")).upper() == target_code
+                and str(a.get("patient_id", "")).upper() == clean_pid
+            ),
+            None,
+        )
+        if matched is None:
+            raise ValueError(f"Appointment '{target_code}' was not found for patient {clean_pid}.")
+        if matched.get("status") == "cancelled":
+            raise ValueError(f"Appointment '{target_code}' is already cancelled.")
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        matched["date"] = new_date
+        if new_time is not None and new_time.strip():
+            matched["appointment_time"] = new_time.strip()
+        if location is not None and location.strip():
+            matched["location"] = location.strip()
+        matched["status"] = "scheduled"
+        if reason.strip():
+            matched["notes"] = f"Rescheduled: {reason.strip()}"
+        matched["updated_at_utc"] = now_iso
+        if raw_pat is not None:
+            raw_pat["next_visit"] = new_date
+            raw_pat["updated_at_utc"] = now_iso
+            raw_pat["version"] = int(raw_pat.get("version", 1)) + 1
+
+        return AppointmentDTO(
+            appointment_code=str(matched.get("appointment_code")),
+            patient_id=clean_pid,
+            date=str(matched.get("date")),
+            appointment_time=matched.get("appointment_time"),
+            appointment_type=str(matched.get("appointment_type", "antenatal-checkup")),
+            location=str(matched.get("location", "")),
+            assigned_asha_id=str(matched.get("assigned_asha_id", "")),
+            status=str(matched.get("status", "scheduled")),
+            notes=matched.get("notes"),
+            updated_at_utc=now_iso,
+            sync_status=matched.get("sync_status", "local-only"),
+        )
+
+    def cancel_appointment(
+        self,
+        *,
+        actor: AccessActorContext,
+        patient_id: str,
+        appointment_code: str,
+        reason: str = "",
+        supervisor_explicitly_authorized: bool = False,
+    ) -> AppointmentDTO:
+        raw_pat = self.store.patients.get(patient_id.strip().upper())
+        clean_pid = self.authorize_patient_access(
+            actor=actor,
+            patient_id=patient_id,
+            supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+            record_assigned_asha_id=raw_pat.get("assigned_asha_id") if raw_pat else None,
+        )
+        target_code = appointment_code.strip().upper()
+        matched = next(
+            (
+                a
+                for a in self.store.appointments
+                if str(a.get("appointment_code", "")).upper() == target_code
+                and str(a.get("patient_id", "")).upper() == clean_pid
+            ),
+            None,
+        )
+        if matched is None:
+            raise ValueError(f"Appointment '{target_code}' was not found for patient {clean_pid}.")
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+        matched["status"] = "cancelled"
+        if reason.strip():
+            matched["notes"] = f"Cancelled: {reason.strip()}"
+        matched["updated_at_utc"] = now_iso
+
+        remaining = [
+            str(a.get("date", ""))
+            for a in self.store.appointments
+            if str(a.get("patient_id", "")).upper() == clean_pid
+            and a.get("status") == "scheduled"
+        ]
+        if raw_pat is not None:
+            raw_pat["next_visit"] = min(remaining) if remaining else "Pending"
+            raw_pat["updated_at_utc"] = now_iso
+            raw_pat["version"] = int(raw_pat.get("version", 1)) + 1
+
+        return AppointmentDTO(
+            appointment_code=str(matched.get("appointment_code")),
+            patient_id=clean_pid,
+            date=str(matched.get("date")),
+            appointment_time=matched.get("appointment_time"),
+            appointment_type=str(matched.get("appointment_type", "antenatal-checkup")),
+            location=str(matched.get("location", "")),
+            assigned_asha_id=str(matched.get("assigned_asha_id", "")),
+            status="cancelled",
+            notes=matched.get("notes"),
+            updated_at_utc=now_iso,
+            sync_status=matched.get("sync_status", "local-only"),
+        )
+
+    def generate_daily_task_summary(
+        self,
+        *,
+        actor: AccessActorContext,
+        include_routine: bool = False,
+        supervisor_explicitly_authorized: bool = False,
+    ) -> dict[str, Any]:
+        if actor.role == "MOTHER":
+            raise DataAccessDeniedError(
+                "Mother accounts cannot generate ASHA worker cohort task summaries."
+            )
+        cohort = self.search_assigned_mothers(
+            actor=actor,
+            supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+        )
+        appts_by_pid: dict[str, list[AppointmentDTO]] = {}
+        rems_by_pid: dict[str, list[ReminderDTO]] = {}
+        for pat in cohort:
+            appts_by_pid[pat.patient_id] = self.list_appointments(
+                actor=actor,
+                patient_id=pat.patient_id,
+                supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+            )
+            rems_by_pid[pat.patient_id] = self.list_reminders(
+                actor=actor,
+                patient_id=pat.patient_id,
+                supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+            )
+        return assemble_daily_task_summary(
+            patients=cohort,
+            appointments_by_pid=appts_by_pid,
+            reminders_by_pid=rems_by_pid,
+            include_routine=include_routine,
+        )
+
+    def update_patient_record_notes(
+        self,
+        *,
+        actor: AccessActorContext,
+        patient_id: str,
+        next_visit: str | None = None,
+        care_status: str | None = None,
+        coordination_note: str = "",
+        expected_version: int | None = None,
+        supervisor_explicitly_authorized: bool = False,
+    ) -> PatientRecordDTO:
+        if actor.role == "MOTHER":
+            raise DataAccessDeniedError(
+                "Mother accounts cannot modify ASHA clinical coordination fields directly."
+            )
+        raw_pat = self.store.patients.get(patient_id.strip().upper())
+        clean_pid = self.authorize_patient_access(
+            actor=actor,
+            patient_id=patient_id,
+            supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+            record_assigned_asha_id=raw_pat.get("assigned_asha_id") if raw_pat else None,
+        )
+        if raw_pat is None:
+            raise ValueError(f"Patient {clean_pid} was not found.")
+        cur_ver = int(raw_pat.get("version", 1))
+        if expected_version is not None and expected_version != cur_ver:
+            raise DataConflictError(
+                f"Patient {clean_pid} record was updated concurrently; please refresh before saving."
+            )
+        if next_visit is not None and next_visit.strip():
+            raw_pat["next_visit"] = next_visit.strip()
+        if care_status is not None and care_status.strip():
+            raw_pat["status"] = care_status.strip()
+        if coordination_note.strip():
+            raw_pat["coordination_note"] = coordination_note.strip()
+        raw_pat["updated_at_utc"] = datetime.now(timezone.utc).isoformat()
+        raw_pat["version"] = cur_ver + 1
+        return self._to_patient_dto(clean_pid, raw_pat)

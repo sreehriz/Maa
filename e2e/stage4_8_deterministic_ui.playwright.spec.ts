@@ -44,6 +44,18 @@ test.describe('MOTHER Stage 4.8 — Deterministic Failure, Recovery & UI State M
 
     let inFlightCalls = 0;
 
+    await page.route('**/api/assistant/message/stream', async (route) => {
+      if (mode === 'passthrough') {
+        await route.continue();
+        return;
+      }
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Deterministic test stream fallback' }),
+      });
+    });
+
     await page.route('**/api/assistant/message', async (route) => {
       inFlightCalls += 1;
 
@@ -310,6 +322,13 @@ test.describe('MOTHER Stage 4.8 — Deterministic Failure, Recovery & UI State M
     await openAshaAssistant(page);
 
     let timedOutOnce = false;
+    await page.route('**/api/assistant/message/stream', async (route) => {
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'Deterministic timeout stream fallback' }),
+      });
+    });
     await page.route('**/api/assistant/message', async (route) => {
       if (!timedOutOnce) {
         timedOutOnce = true;

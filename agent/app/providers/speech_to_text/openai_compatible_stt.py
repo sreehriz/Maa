@@ -193,11 +193,17 @@ def create_stt_provider_from_env(
             if raw_model and "gemini" in raw_model.lower()
             else (env.get("MOTHER_LLM_MODEL", "").strip() or "gemini-2.5-flash")
         )
+        raw_timeout = env.get("MOTHER_STT_TIMEOUT_SECONDS", "").strip() or "45"
+        try:
+            stt_timeout = max(5.0, float(raw_timeout))
+        except ValueError:
+            stt_timeout = 45.0
         return GeminiMultimodalSTTProvider(
             GeminiSTTConfig(
                 model_name=model,
                 base_url=base_url,
                 api_key=SecretStr(api_key),
+                timeout_seconds=stt_timeout,
                 tulu_verified=env.get("MOTHER_STT_TULU_VERIFIED", "").lower() == "true",
             ),
             http_client=http_client,

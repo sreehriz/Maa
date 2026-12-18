@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterator
 from typing import Any
 from urllib.parse import urlparse
 
@@ -180,15 +181,23 @@ class OpenAICompatibleLLMProvider(LLMProvider):
             "4. Propose tools ONLY from the allowed_tools list below using exact tool_name strings and valid argument schemas. "
             "NEVER invent new tool names.\n"
             "5. If essential fields (e.g., reminder date or which mother an ASHA means) are ambiguous/missing, set "
-            "clarification_needed=true and provide a concise clarification_question instead of guessing arguments.\n"
-            "6. If potential obstetric danger signs appear (e.g., vaginal bleeding, convulsions/seizures/fits, "
-            "severe headache, blurred vision, difficulty breathing, high fever, reduced fetal movement), "
-            "set intent='potential_danger_sign', scope='urgent_medical_concern', and list normalized danger signs in potential_danger_signs.\n"
-            "7. Detect language among ['en','kn','ml','hi','tcy'] (preserve Kannada/Malayalam/Hindi/English/Tulu or mixed codes in mixed_language_codes). "
-            "If language choice is unclear, set language_uncertain=true. For educational/app questions, set intent='educational_question' and knowledge_query.\n\n"
+            "clarification_needed=true and provide a concise clarification_question instead of guessing arguments. "
+            "However, broad cohort queries such as listing assigned mothers ('Show my assigned mothers'), "
+            "cohort ML/risk checks ('Are any mothers at risk today?'), "
+            "pending follow-ups ('Which mothers need follow-up'), daily tasks ('Generate daily task summary'), or "
+            "slot requests ('Schedule my next checkup next week' -> `check_appointment_availability`) can run READ lookup tools directly. "
+            "For individual risk explanations ('Why is she flagged?', 'Check ML risk for the second patient'), propose `get_patient_ml_risk` (resolving ordinal references from safe_session_context.recent_patient_list when unambiguous).\n"
+            "6. ONLY set intent='potential_danger_sign' and scope='urgent_medical_concern' when the caller is reporting CURRENT or ACTIVE symptoms "
+            "or an urgent emergency situation (e.g., vaginal bleeding, convulsions/seizures/fits, severe headache, blurred vision, difficulty breathing, high fever, reduced fetal movement). "
+            "When a caller asks an educational question about what warning signs to monitor ('What warning signs require urgent referral?', 'What should I monitor in high BP?'), "
+            "set intent='educational_question' and scope='in_scope'.\n"
+            "7. Detect language from untrusted_user_message among ['en','kn','ml','hi','tcy'] unless explicitly overridden "
+            "(if preferred_language is null/'auto', infer from the user's message directly; preserve Kannada vs Tulu distinction "
+            "and never classify Tulu as Kannada). If language choice is unclear, set language_uncertain=true. "
+            "For educational/app questions, set intent='educational_question' and knowledge_query.\n\n"
             "Required JSON fields (no unknown extra top-level keys):\n"
             "{\n"
-            '  "intent": "educational_question|patient_record_enquiry|appointment_enquiry|reminder_creation|antenatal_visit_operation|asha_connection_request|general_conversation|out_of_scope|medical_concern|potential_danger_sign|ambiguous_request",\n'
+            '  "intent": "educational_question|patient_record_enquiry|appointment_enquiry|appointment_scheduling|reminder_creation|antenatal_visit_operation|asha_connection_request|general_conversation|out_of_scope|medical_concern|potential_danger_sign|ambiguous_request",\n'
             '  "scope": "in_scope|out_of_scope|urgent_medical_concern",\n'
             '  "confidence": 0.0..1.0,\n'
             '  "detected_language": "en|kn|ml|hi|tcy",\n'
@@ -227,13 +236,28 @@ class OpenAICompatibleLLMProvider(LLMProvider):
 
     @staticmethod
     def _build_response_system_prompt(request: LLMGenerationRequest) -> str:
+        lang_names = {
+            "en": "English",
+            "kn": "Kannada (ಕನ್ನಡ)",
+            "ml": "Malayalam (മലയാളം)",
+            "hi": "Hindi (हिन्दी)",
+            "tcy": "Tulu (ತುಳು / Romanised Tulu)",
+        }
+        pref_code = (request.preferred_language or "en").strip().lower()
+        target_lang_label = lang_names.get(pref_code, f"language code '{pref_code}'")
         tone_rule = (
-            "TONE (Mother Assistant): Warm, calm, respectful, and accessible plain language; "
-            "explain medical acronyms gently (e.g., ANC = routine pregnancy checkups) without frightening words; "
+            "TONE & RESPONSE STRUCTURE (Mother Assistant): Warm, calm, reassuring, and plain language. "
+            "For educational or pregnancy questions: start with a friendly direct answer, list 2-4 crisp practical bullet points, "
+            "mention simple next steps/appointments, and include a brief reassuring clinical safety note. "
+            "Explain medical acronyms gently (e.g., ANC = routine pregnancy checkups) without frightening words; "
             "encourage contacting her ASHA worker/PHC where helpful without making unsupported guarantees."
             if request.portal_role == "MOTHER"
-            else "TONE (ASHA Worker Assistant): Concise, structured, and practical; clearly distinguish "
-            "recorded patient measurements/dates from missing or unrecorded fields; avoid repetition."
+            else "TONE & RESPONSE STRUCTURE (ASHA Worker Assistant): Concise, structured, and operationally detailed; "
+            "clearly distinguish general maternal-health monitoring education from patient-specific recorded data; "
+            "clearly distinguish (a) recorded patient measurements and measurement timestamps, (b) missing or outdated fields (>30 days old), "
+            "(c) recorded clinical warning indicators, and (d) experimental ML risk screening indicators (never presenting ML scores as diagnoses "
+            "or claiming a pregnancy is safe); for ASHA monitoring questions (e.g. high BP, anaemia, third trimester, warning signs), outline clear observation points, "
+            "urgent referral triggers, and simple mother-friendly explanation tips without prescribing medication."
         )
         prompt_ver = request.prompt_version or SYSTEM_PROMPT_VERSION
         return (
@@ -243,8 +267,9 @@ class OpenAICompatibleLLMProvider(LLMProvider):
             f"Role policy: {request.system_policy}\n"
             f"{tone_rule}\n\n"
             "STRICT RULES:\n"
-            "1. Respond naturally in the user's preferred_language ('en', 'kn', 'ml', 'hi', or 'tcy' if requested), "
-            "keeping medical terminology accurate without altering meaning. Avoid robotic repetition.\n"
+            f"1. MANDATORY OUTPUT LANGUAGE: Write your ENTIRE final response in {target_lang_label} "
+            f"(code '{pref_code}'), even if the user prompt or JSON tool outputs are in English. "
+            "Keep medical terminology accurate without altering meaning. Avoid robotic repetition.\n"
             "2. Ground factual statements ONLY in `tool_execution_results` and `retrieved_knowledge`. "
             "Do not invent dates, clinical measurements, medications, or citations.\n"
             "3. If a tool result has status 'denied', 'blocked', 'validation_failed', or 'awaiting_confirmation', "
@@ -436,3 +461,83 @@ class OpenAICompatibleLLMProvider(LLMProvider):
         )
         raw_content = self._extract_message_content(payload)
         return sanitize_generated_reply(raw_content)
+
+    def stream_response(self, request: LLMGenerationRequest) -> Iterator[str]:
+        """Stream natural-language text deltas over SSE when supported by the endpoint."""
+        endpoint = f"{self._config.base_url}/chat/completions"
+        request_body: dict[str, Any] = {
+            "model": self._config.model_name,
+            "temperature": self._config.temperature,
+            "max_tokens": self._config.max_tokens,
+            "stream": True,
+            "messages": [
+                {"role": "system", "content": self._build_response_system_prompt(request)},
+                {"role": "user", "content": self._build_response_user_payload(request)},
+            ],
+        }
+        if (
+            self._config.provider_name == "gemini"
+            and "2.5" in self._config.model_name
+        ):
+            request_body["reasoning_effort"] = "none"
+
+        emitted_any = False
+        try:
+            with self._client.stream(
+                "POST",
+                endpoint,
+                headers=self._headers(),
+                json=request_body,
+                timeout=self._config.timeout_seconds,
+            ) as resp:
+                if resp.status_code != 200:
+                    resp.read()
+                    # Compatibility retry without reasoning_effort if endpoint rejects optional parameter
+                    if resp.status_code == 400 and "reasoning_effort" in request_body:
+                        request_body.pop("reasoning_effort", None)
+                        yield from self._fallback_non_streaming_delta(request)
+                        return
+                    raise self._map_http_status_error(resp)
+
+                for raw_line in resp.iter_lines():
+                    line = raw_line.strip()
+                    if not line or line.startswith(":"):
+                        continue
+                    if line.startswith("data:"):
+                        data_part = line[5:].strip()
+                    else:
+                        data_part = line
+                    if data_part == "[DONE]":
+                        break
+                    try:
+                        chunk_obj = json.loads(data_part)
+                    except ValueError:
+                        continue
+                    if not isinstance(chunk_obj, dict):
+                        continue
+                    choices = chunk_obj.get("choices") or []
+                    if not choices or not isinstance(choices[0], dict):
+                        continue
+                    delta = choices[0].get("delta") or choices[0].get("message") or {}
+                    text_piece = delta.get("content") if isinstance(delta, dict) else None
+                    if isinstance(text_piece, str) and text_piece:
+                        emitted_any = True
+                        yield text_piece
+        except httpx.TimeoutException as exc:
+            if not emitted_any:
+                raise ProviderTimeoutError(
+                    "LLM provider stream timed out before first token."
+                ) from exc
+        except httpx.HTTPError as exc:
+            if not emitted_any:
+                raise ProviderNetworkError(
+                    "Network connection to configured LLM stream failed."
+                ) from exc
+
+        if not emitted_any:
+            yield from self._fallback_non_streaming_delta(request)
+
+    def _fallback_non_streaming_delta(self, request: LLMGenerationRequest) -> Iterator[str]:
+        reply = self.generate_response(request)
+        if reply:
+            yield reply

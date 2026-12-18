@@ -179,6 +179,87 @@ class TestStage46OfflineAndSync(unittest.TestCase):
         visit_outcome = next(o for o in mother_visit.json()["outcomes"] if o["record_kind"] == "visit")
         self.assertEqual(visit_outcome["outcome"], "failed_sync")
 
+    def test_03_patient_roster_sync_respects_rbac_and_hydrates_new_local_mother(self) -> None:
+        self.registry.set_assigned_patients("ASHA004", ("P031",))
+        a1_tok = self.auth.issue_session_token(role="ASHA_WORKER", actor_id="ASHA001")["access_token"]
+
+        # ASHA001 cannot hijack P031 already assigned to ASHA004; can sync brand-new local P999 assigned to ASHA001
+        resp = self.client.post(
+            "/api/assistant/sync",
+            headers={"Authorization": f"Bearer {a1_tok}"},
+            json={
+                "visits": [],
+                "reminders": [],
+                "patients": [
+                    {
+                        "patient_id": "P031",
+                        "full_name": "Unauthorized Claim",
+                        "village": "Other",
+                        "assigned_asha_id": "ASHA001",
+                        "care_status": "routine",
+                        "next_visit": "2026-12-28",
+                        "client_updated_at_utc": "2026-12-18T01:00:00+00:00",
+                        "version": 1,
+                    },
+                    {
+                        "patient_id": "P999",
+                        "full_name": "Local Rekha Kumari (Synthetic)",
+                        "village": "Rampur Central",
+                        "gestational_week": 24,
+                        "trimester": "Second Trimester",
+                        "assigned_asha_id": "ASHA001",
+                        "care_status": "follow-up",
+                        "next_visit": "2026-12-24",
+                        "client_updated_at_utc": "2026-12-18T01:00:00+00:00",
+                        "version": 1,
+                    },
+                ],
+            },
+        )
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["synced_count"], 1)
+        self.assertEqual(body["failed_count"], 1)
+        self.assertIn("P999", self.registry.get_assigned_patients("ASHA001"))
+
+    def test_04_dev_seed_hydrates_all_61_asha_workers_cleanly(self) -> None:
+        from agent.app.data.dev_seed import build_dev_synthetic_clinic_store, seed_dev_clinic_sqlite_if_empty
+        from agent.app.data.in_memory_adapter import InMemoryApplicationDataAdapter
+        from ml.integration.schemas.common_types import AccessActorContext
+
+        store = build_dev_synthetic_clinic_store()
+        adapter = InMemoryApplicationDataAdapter(store)
+        reg = PatientAssignmentRegistry()
+
+        # Verify ASHA001, ASHA002, ASHA024, and ASHA061 all return real assigned cohorts
+        for wid in ("ASHA001", "ASHA002", "ASHA024", "ASHA061"):
+            assigned = reg.get_assigned_patients(wid)
+            self.assertGreaterEqual(len(assigned), 9)
+            rows = adapter.search_assigned_mothers(
+                actor=AccessActorContext(
+                    role="ASHA_WORKER",
+                    actor_id=wid,
+                    assigned_patient_ids=assigned,
+                )
+            )
+            self.assertEqual(len(rows), len(assigned), msg=f"Missing seeded mothers for {wid}")
+
+        with tempfile.TemporaryDirectory(prefix="mother_sqlite_seed_") as td:
+            sq = SqliteApplicationDataAdapter(Path(td) / "seeded.db")
+            try:
+                inserted = seed_dev_clinic_sqlite_if_empty(sq)
+                self.assertEqual(inserted, 609)
+                sq_rows = sq.search_assigned_mothers(
+                    actor=AccessActorContext(
+                        role="ASHA_WORKER",
+                        actor_id="ASHA024",
+                        assigned_patient_ids=reg.get_assigned_patients("ASHA024"),
+                    )
+                )
+                self.assertGreaterEqual(len(sq_rows), 10)
+            finally:
+                sq.close()
+
 
 if __name__ == "__main__":
     unittest.main()

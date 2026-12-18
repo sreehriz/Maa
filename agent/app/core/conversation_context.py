@@ -64,11 +64,14 @@ class ConversationSession:
     portal_role: str
     preferred_language: str = "en"
     active_patient_id: str | None = None
+    last_patient_list: list[str] = field(default_factory=list)
     last_visit_id: str | None = None
     last_visit_date: str | None = None
+    last_appointment_code: str | None = None
     last_appointment_date: str | None = None
     last_appointment_location: str | None = None
     last_topic: str | None = None
+    task_state: str | None = None
     pending_action: PendingActionRecord | None = None
     pending_clarification: PendingClarificationRecord | None = None
     last_activity_epoch: float = field(default_factory=time.time)
@@ -93,10 +96,13 @@ class ConversationContextStore:
     def clear_patient_context(session: ConversationSession) -> None:
         """Clear patient-scoped contextual anchors safely when unauthorized or stale."""
         session.active_patient_id = None
+        session.last_patient_list = []
         session.last_visit_id = None
         session.last_visit_date = None
+        session.last_appointment_code = None
         session.last_appointment_date = None
         session.last_appointment_location = None
+        session.task_state = None
 
     @staticmethod
     def clear_transient_state(session: ConversationSession) -> None:
@@ -181,12 +187,16 @@ class ConversationContextStore:
         summary: dict[str, Any] = {
             "preferred_language": session.preferred_language,
             "last_topic": session.last_topic,
+            "task_state": session.task_state,
+            "last_appointment_code": session.last_appointment_code,
             "last_appointment_date": session.last_appointment_date,
             "last_visit_date": session.last_visit_date,
             "has_active_patient_reference": session.active_patient_id is not None,
         }
         if include_active_patient_id and session.active_patient_id:
             summary["active_patient_id"] = session.active_patient_id
+        if include_active_patient_id and session.last_patient_list:
+            summary["recent_patient_list"] = list(session.last_patient_list[:10])
         if session.pending_clarification is not None:
             summary["pending_clarification"] = {
                 "original_intent": session.pending_clarification.original_intent,

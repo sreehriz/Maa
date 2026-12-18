@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import uuid
@@ -9,12 +10,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
 
-from agent.app.data.base_adapter import ApplicationDataAdapter
+from agent.app.data.base_adapter import (
+    ApplicationDataAdapter,
+    assemble_daily_task_summary,
+    build_verified_clinic_slots,
+)
 from agent.app.data.models import (
     AntenatalVisitDTO,
     AppointmentDTO,
+    AppointmentSlotDTO,
     DataAccessDeniedError,
+    DataConflictError,
     DuplicateSubmissionError,
+    OfflinePatientSyncItem,
     OfflineReminderSyncItem,
     OfflineVisitSyncItem,
     PatientRecordDTO,
@@ -64,7 +72,8 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
                     updated_at_utc TEXT NOT NULL,
                     version INTEGER NOT NULL DEFAULT 1,
                     sync_status TEXT NOT NULL DEFAULT 'synced',
-                    is_synthetic_demo INTEGER NOT NULL DEFAULT 0
+                    is_synthetic_demo INTEGER NOT NULL DEFAULT 0,
+                    clinical_profile_json TEXT NOT NULL DEFAULT '{}'
                 );
 
                 CREATE TABLE IF NOT EXISTS appointments (
@@ -151,9 +160,26 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
                 );
                 """
             )
+            cols = {
+                str(r["name"])
+                for r in self._conn.execute("PRAGMA table_info(patients)").fetchall()
+            }
+            if "clinical_profile_json" not in cols:
+                self._conn.execute(
+                    "ALTER TABLE patients ADD COLUMN clinical_profile_json TEXT NOT NULL DEFAULT '{}'"
+                )
 
     @staticmethod
     def _row_to_patient(row: sqlite3.Row) -> PatientRecordDTO:
+        clinical: dict[str, Any] = {}
+        try:
+            raw_json = row["clinical_profile_json"]
+            if raw_json:
+                parsed = json.loads(str(raw_json))
+                if isinstance(parsed, dict):
+                    clinical = parsed
+        except (KeyError, TypeError, ValueError):
+            clinical = {}
         return PatientRecordDTO(
             patient_id=str(row["patient_id"]),
             full_name=str(row["full_name"]),
@@ -169,6 +195,19 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
             version=int(row["version"]),
             sync_status=row["sync_status"],
             is_synthetic_demo=bool(row["is_synthetic_demo"]),
+            age_years=clinical.get("age_years"),
+            parity=clinical.get("parity"),
+            gravida=clinical.get("gravida"),
+            anc_visits_count=clinical.get("anc_visits_count"),
+            systolic_bp=clinical.get("systolic_bp"),
+            diastolic_bp=clinical.get("diastolic_bp"),
+            blood_sugar_mmol=clinical.get("blood_sugar_mmol"),
+            body_temp_f=clinical.get("body_temp_f"),
+            heart_rate_bpm=clinical.get("heart_rate_bpm"),
+            haemoglobin_g_dl=clinical.get("haemoglobin_g_dl"),
+            last_measured_at_utc=clinical.get("last_measured_at_utc"),
+            warning_indicators=list(clinical.get("warning_indicators") or []),
+            measurements_are_synthetic=bool(clinical.get("measurements_are_synthetic", False)),
         )
 
     @staticmethod
@@ -227,14 +266,34 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
     def upsert_patient(self, patient: PatientRecordDTO) -> None:
         """Persist or update a typed patient record cleanly (trusted host setup/sync only)."""
         now_iso = patient.updated_at_utc or datetime.now(timezone.utc).isoformat()
+        clinical_payload = {
+            "age_years": patient.age_years,
+            "parity": patient.parity,
+            "gravida": patient.gravida,
+            "anc_visits_count": patient.anc_visits_count,
+            "systolic_bp": patient.systolic_bp,
+            "diastolic_bp": patient.diastolic_bp,
+            "blood_sugar_mmol": patient.blood_sugar_mmol,
+            "body_temp_f": patient.body_temp_f,
+            "heart_rate_bpm": patient.heart_rate_bpm,
+            "haemoglobin_g_dl": patient.haemoglobin_g_dl,
+            "last_measured_at_utc": patient.last_measured_at_utc,
+            "warning_indicators": list(patient.warning_indicators),
+            "measurements_are_synthetic": bool(patient.measurements_are_synthetic),
+        }
+        clinical_json = json.dumps(
+            {k: v for k, v in clinical_payload.items() if v is not None and v != [] and v is not False},
+            ensure_ascii=False,
+        )
         with self._lock, self._conn:
             self._conn.execute(
                 """
                 INSERT INTO patients (
                     patient_id, full_name, village, gestational_week, trimester, edd,
                     assigned_asha_id, care_status, next_visit, record_status,
-                    updated_at_utc, version, sync_status, is_synthetic_demo
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    updated_at_utc, version, sync_status, is_synthetic_demo,
+                    clinical_profile_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(patient_id) DO UPDATE SET
                     full_name=excluded.full_name,
                     village=excluded.village,
@@ -248,7 +307,11 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
                     updated_at_utc=excluded.updated_at_utc,
                     version=excluded.version,
                     sync_status=excluded.sync_status,
-                    is_synthetic_demo=excluded.is_synthetic_demo
+                    is_synthetic_demo=excluded.is_synthetic_demo,
+                    clinical_profile_json=CASE
+                        WHEN excluded.clinical_profile_json = '{}' THEN patients.clinical_profile_json
+                        ELSE excluded.clinical_profile_json
+                    END
                 """,
                 (
                     patient.patient_id.strip().upper(),
@@ -265,6 +328,7 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
                     patient.version,
                     patient.sync_status,
                     1 if patient.is_synthetic_demo else 0,
+                    clinical_json,
                 ),
             )
 
@@ -871,12 +935,96 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
         actor: AccessActorContext,
         visits: Sequence[OfflineVisitSyncItem] = (),
         reminders: Sequence[OfflineReminderSyncItem] = (),
+        patients: Sequence[OfflinePatientSyncItem] = (),
         supervisor_explicitly_authorized: bool = False,
     ) -> SyncBatchResult:
         outcomes: list[SyncItemOutcome] = []
         synced_count = 0
         conflict_count = 0
         failed_count = 0
+
+        for pat_item in patients:
+            clean_pid = pat_item.patient_id.strip().upper()
+            clean_asha = pat_item.assigned_asha_id.strip().upper()
+            try:
+                if actor.role == "MOTHER":
+                    raise DataAccessDeniedError(
+                        "Mother accounts cannot sync cohort patient rosters."
+                    )
+                if actor.role in ("SUPERVISOR", "ADMIN") and not supervisor_explicitly_authorized:
+                    raise DataAccessDeniedError(
+                        "Supervisor roster sync requires explicit authorization."
+                    )
+                if actor.role == "ASHA_WORKER":
+                    if clean_asha != actor.actor_id.strip().upper():
+                        raise DataAccessDeniedError(
+                            "ASHA workers may only sync patients assigned to their own ID."
+                        )
+                    self.authorize_patient_access(
+                        actor=actor,
+                        patient_id=clean_pid,
+                        supervisor_explicitly_authorized=False,
+                        record_assigned_asha_id=clean_asha,
+                    )
+
+                with self._lock:
+                    existing_row = self._fetch_patient_row(clean_pid)
+                existing_ver = int(existing_row["version"]) if existing_row is not None else 0
+                if existing_row is not None and pat_item.version < existing_ver:
+                    conflict_count += 1
+                    outcomes.append(
+                        SyncItemOutcome(
+                            client_record_id=clean_pid,
+                            record_kind="patient",
+                            sync_status="failed-sync",
+                            outcome="conflict_rejected",
+                            detail="Newer server patient profile exists; stale update skipped.",
+                        )
+                    )
+                    continue
+
+                self.upsert_patient(
+                    PatientRecordDTO(
+                        patient_id=clean_pid,
+                        full_name=pat_item.full_name.strip(),
+                        village=pat_item.village.strip(),
+                        gestational_week=pat_item.gestational_week,
+                        trimester=pat_item.trimester,
+                        edd=pat_item.edd,
+                        assigned_asha_id=clean_asha,
+                        care_status=pat_item.care_status,
+                        next_visit=pat_item.next_visit,
+                        record_status=pat_item.record_status,
+                        updated_at_utc=pat_item.client_updated_at_utc,
+                        version=max(existing_ver, pat_item.version),
+                        sync_status="synced",
+                        is_synthetic_demo=bool(
+                            existing_row["is_synthetic_demo"] if existing_row is not None else False
+                        ),
+                    )
+                )
+                synced_count += 1
+                outcomes.append(
+                    SyncItemOutcome(
+                        client_record_id=clean_pid,
+                        record_kind="patient",
+                        sync_status="synced",
+                        outcome="synced",
+                        server_record_id=clean_pid,
+                        detail="Patient roster entry persisted to SQLite store.",
+                    )
+                )
+            except (DataAccessDeniedError, ValueError) as exc:
+                failed_count += 1
+                outcomes.append(
+                    SyncItemOutcome(
+                        client_record_id=clean_pid,
+                        record_kind="patient",
+                        sync_status="failed-sync",
+                        outcome="failed_sync",
+                        detail=str(exc),
+                    )
+                )
 
         for item in visits:
             try:
@@ -1036,3 +1184,296 @@ class SqliteApplicationDataAdapter(ApplicationDataAdapter):
             failed_count=failed_count,
             outcomes=outcomes,
         )
+
+    def check_appointment_availability(
+        self,
+        *,
+        actor: AccessActorContext,
+        patient_id: str,
+        preferred_date: str | None = None,
+        days_ahead: int = 7,
+        supervisor_explicitly_authorized: bool = False,
+    ) -> list[AppointmentSlotDTO]:
+        with self._lock:
+            row = self._fetch_patient_row(patient_id.strip().upper())
+            clean_pid = self.authorize_patient_access(
+                actor=actor,
+                patient_id=patient_id,
+                supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+                record_assigned_asha_id=str(row["assigned_asha_id"]) if row else None,
+            )
+            booked = self.list_appointments(
+                actor=actor,
+                patient_id=clean_pid,
+                supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+            )
+            village = str(row["village"]) if row else ""
+            location = f"{village} Sub-Centre".strip() if village else "Primary Health Centre (PHC)"
+            return build_verified_clinic_slots(
+                location=location,
+                booked_appointments=booked,
+                preferred_date=preferred_date,
+                days_ahead=days_ahead,
+            )
+
+    def schedule_appointment(
+        self,
+        *,
+        actor: AccessActorContext,
+        patient_id: str,
+        date: str,
+        appointment_time: str,
+        appointment_type: str = "antenatal-checkup",
+        location: str = "",
+        notes: str = "",
+        idempotency_key: str | None = None,
+        supervisor_explicitly_authorized: bool = False,
+    ) -> AppointmentDTO:
+        with self._lock:
+            row = self._fetch_patient_row(patient_id.strip().upper())
+            clean_pid = self.authorize_patient_access(
+                actor=actor,
+                patient_id=patient_id,
+                supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+                record_assigned_asha_id=str(row["assigned_asha_id"]) if row else None,
+            )
+            clean_time = appointment_time.strip()
+            existing = self._conn.execute(
+                """
+                SELECT appointment_code FROM appointments
+                WHERE patient_id = ? AND appointment_date = ?
+                  AND UPPER(COALESCE(appointment_time, '')) = ? AND status != 'cancelled'
+                """,
+                (clean_pid, date, clean_time.upper()),
+            ).fetchone()
+            if existing is not None:
+                raise DuplicateSubmissionError(
+                    f"An appointment on {date} at {clean_time} is already scheduled."
+                )
+
+            village = str(row["village"]) if row else ""
+            resolved_loc = location.strip() or (
+                f"{village} Sub-Centre".strip() if village else "Primary Health Centre (PHC)"
+            )
+            assigned_asha = str(row["assigned_asha_id"]) if row else ""
+            apt_code = f"APT-{uuid.uuid4().hex[:8].upper()}"
+            now_iso = datetime.now(timezone.utc).isoformat()
+            resolved_notes = notes.strip() or f"Booked via MOTHER assistant ({actor.role})"
+            with self._conn:
+                self._conn.execute(
+                    """
+                    INSERT INTO appointments (
+                        appointment_code, patient_id, appointment_date, appointment_time,
+                        appointment_type, location, assigned_asha_id, status, notes,
+                        updated_at_utc, sync_status
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?, ?, 'local-only')
+                    """,
+                    (
+                        apt_code,
+                        clean_pid,
+                        date,
+                        clean_time,
+                        appointment_type,
+                        resolved_loc,
+                        assigned_asha,
+                        resolved_notes,
+                        now_iso,
+                    ),
+                )
+                self._conn.execute(
+                    "UPDATE patients SET next_visit = ?, updated_at_utc = ?, version = version + 1 WHERE patient_id = ?",
+                    (date, now_iso, clean_pid),
+                )
+            created = self._conn.execute(
+                "SELECT * FROM appointments WHERE appointment_code = ?",
+                (apt_code,),
+            ).fetchone()
+            assert created is not None
+            return self._row_to_appointment(created)
+
+    def reschedule_appointment(
+        self,
+        *,
+        actor: AccessActorContext,
+        patient_id: str,
+        appointment_code: str,
+        new_date: str,
+        new_time: str | None = None,
+        location: str | None = None,
+        reason: str = "",
+        supervisor_explicitly_authorized: bool = False,
+    ) -> AppointmentDTO:
+        with self._lock:
+            pat_row = self._fetch_patient_row(patient_id.strip().upper())
+            clean_pid = self.authorize_patient_access(
+                actor=actor,
+                patient_id=patient_id,
+                supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+                record_assigned_asha_id=str(pat_row["assigned_asha_id"]) if pat_row else None,
+            )
+            target_code = appointment_code.strip().upper()
+            apt_row = self._conn.execute(
+                "SELECT * FROM appointments WHERE appointment_code = ? AND patient_id = ?",
+                (target_code, clean_pid),
+            ).fetchone()
+            if apt_row is None:
+                raise ValueError(f"Appointment '{target_code}' was not found for patient {clean_pid}.")
+            if str(apt_row["status"]) == "cancelled":
+                raise ValueError(f"Appointment '{target_code}' is already cancelled.")
+
+            now_iso = datetime.now(timezone.utc).isoformat()
+            final_time = new_time.strip() if new_time and new_time.strip() else apt_row["appointment_time"]
+            final_loc = location.strip() if location and location.strip() else str(apt_row["location"])
+            final_notes = f"Rescheduled: {reason.strip()}" if reason.strip() else apt_row["notes"]
+            with self._conn:
+                self._conn.execute(
+                    """
+                    UPDATE appointments
+                    SET appointment_date = ?, appointment_time = ?, location = ?,
+                        status = 'scheduled', notes = ?, updated_at_utc = ?
+                    WHERE appointment_code = ? AND patient_id = ?
+                    """,
+                    (new_date, final_time, final_loc, final_notes, now_iso, target_code, clean_pid),
+                )
+                self._conn.execute(
+                    "UPDATE patients SET next_visit = ?, updated_at_utc = ?, version = version + 1 WHERE patient_id = ?",
+                    (new_date, now_iso, clean_pid),
+                )
+            updated = self._conn.execute(
+                "SELECT * FROM appointments WHERE appointment_code = ?",
+                (target_code,),
+            ).fetchone()
+            assert updated is not None
+            return self._row_to_appointment(updated)
+
+    def cancel_appointment(
+        self,
+        *,
+        actor: AccessActorContext,
+        patient_id: str,
+        appointment_code: str,
+        reason: str = "",
+        supervisor_explicitly_authorized: bool = False,
+    ) -> AppointmentDTO:
+        with self._lock:
+            pat_row = self._fetch_patient_row(patient_id.strip().upper())
+            clean_pid = self.authorize_patient_access(
+                actor=actor,
+                patient_id=patient_id,
+                supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+                record_assigned_asha_id=str(pat_row["assigned_asha_id"]) if pat_row else None,
+            )
+            target_code = appointment_code.strip().upper()
+            apt_row = self._conn.execute(
+                "SELECT * FROM appointments WHERE appointment_code = ? AND patient_id = ?",
+                (target_code, clean_pid),
+            ).fetchone()
+            if apt_row is None:
+                raise ValueError(f"Appointment '{target_code}' was not found for patient {clean_pid}.")
+            now_iso = datetime.now(timezone.utc).isoformat()
+            final_notes = f"Cancelled: {reason.strip()}" if reason.strip() else apt_row["notes"]
+            with self._conn:
+                self._conn.execute(
+                    """
+                    UPDATE appointments
+                    SET status = 'cancelled', notes = ?, updated_at_utc = ?
+                    WHERE appointment_code = ? AND patient_id = ?
+                    """,
+                    (final_notes, now_iso, target_code, clean_pid),
+                )
+                next_row = self._conn.execute(
+                    "SELECT MIN(appointment_date) AS nxt FROM appointments WHERE patient_id = ? AND status = 'scheduled'",
+                    (clean_pid,),
+                ).fetchone()
+                nxt_val = str(next_row["nxt"]) if next_row and next_row["nxt"] else "Pending"
+                self._conn.execute(
+                    "UPDATE patients SET next_visit = ?, updated_at_utc = ?, version = version + 1 WHERE patient_id = ?",
+                    (nxt_val, now_iso, clean_pid),
+                )
+            updated = self._conn.execute(
+                "SELECT * FROM appointments WHERE appointment_code = ?",
+                (target_code,),
+            ).fetchone()
+            assert updated is not None
+            return self._row_to_appointment(updated)
+
+    def generate_daily_task_summary(
+        self,
+        *,
+        actor: AccessActorContext,
+        include_routine: bool = False,
+        supervisor_explicitly_authorized: bool = False,
+    ) -> dict[str, Any]:
+        if actor.role == "MOTHER":
+            raise DataAccessDeniedError(
+                "Mother accounts cannot generate ASHA worker cohort task summaries."
+            )
+        cohort = self.search_assigned_mothers(
+            actor=actor,
+            supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+        )
+        appts_by_pid: dict[str, list[AppointmentDTO]] = {}
+        rems_by_pid: dict[str, list[ReminderDTO]] = {}
+        for pat in cohort:
+            appts_by_pid[pat.patient_id] = self.list_appointments(
+                actor=actor,
+                patient_id=pat.patient_id,
+                supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+            )
+            rems_by_pid[pat.patient_id] = self.list_reminders(
+                actor=actor,
+                patient_id=pat.patient_id,
+                supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+            )
+        return assemble_daily_task_summary(
+            patients=cohort,
+            appointments_by_pid=appts_by_pid,
+            reminders_by_pid=rems_by_pid,
+            include_routine=include_routine,
+        )
+
+    def update_patient_record_notes(
+        self,
+        *,
+        actor: AccessActorContext,
+        patient_id: str,
+        next_visit: str | None = None,
+        care_status: str | None = None,
+        coordination_note: str = "",
+        expected_version: int | None = None,
+        supervisor_explicitly_authorized: bool = False,
+    ) -> PatientRecordDTO:
+        if actor.role == "MOTHER":
+            raise DataAccessDeniedError(
+                "Mother accounts cannot modify ASHA clinical coordination fields directly."
+            )
+        with self._lock:
+            row = self._fetch_patient_row(patient_id.strip().upper())
+            clean_pid = self.authorize_patient_access(
+                actor=actor,
+                patient_id=patient_id,
+                supervisor_explicitly_authorized=supervisor_explicitly_authorized,
+                record_assigned_asha_id=str(row["assigned_asha_id"]) if row else None,
+            )
+            if row is None:
+                raise ValueError(f"Patient {clean_pid} was not found.")
+            cur_ver = int(row["version"])
+            if expected_version is not None and expected_version != cur_ver:
+                raise DataConflictError(
+                    f"Patient {clean_pid} record was updated concurrently; please refresh before saving."
+                )
+            new_next = next_visit.strip() if next_visit and next_visit.strip() else str(row["next_visit"])
+            new_status = care_status.strip() if care_status and care_status.strip() else str(row["care_status"])
+            now_iso = datetime.now(timezone.utc).isoformat()
+            with self._conn:
+                self._conn.execute(
+                    """
+                    UPDATE patients
+                    SET next_visit = ?, care_status = ?, updated_at_utc = ?, version = version + 1
+                    WHERE patient_id = ?
+                    """,
+                    (new_next, new_status, now_iso, clean_pid),
+                )
+            updated = self._fetch_patient_row(clean_pid)
+            assert updated is not None
+            return self._row_to_patient(updated)

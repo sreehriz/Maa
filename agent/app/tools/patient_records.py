@@ -53,7 +53,9 @@ class SearchAssignedMothersTool(BaseTool):
                 "full_name": rec.full_name,
                 "village": rec.village,
                 "gestational_week": rec.gestational_week,
+                "trimester": rec.trimester,
                 "care_status": rec.care_status,
+                "next_visit": rec.next_visit,
             }
             for rec in cohort
         ]
@@ -174,4 +176,110 @@ class PrepareFollowupPlanTool(BaseTool):
             patient_id=pid,
             checklist=checklist,
             disclaimer="Coordination checklist only — not a medical diagnosis or clinical treatment plan.",
+        )
+
+
+class GenerateDailyTaskSummaryInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    include_routine: bool = False
+
+
+class GenerateDailyTaskSummaryOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    summary_date: str
+    assigned_cohort_count: int
+    overdue_count: int
+    upcoming_week_count: int
+    priority_followup_count: int
+    pending_reminder_count: int
+    overdue_appointments: list[dict[str, Any]]
+    upcoming_appointments: list[dict[str, Any]]
+    priority_followups: list[dict[str, Any]]
+    pending_reminders: list[dict[str, Any]]
+
+
+class GenerateDailyTaskSummaryTool(BaseTool):
+    spec = ToolSpecification(
+        name="generate_daily_task_summary",
+        description="Generate prioritized ASHA daily/weekly workflow tasks (overdue visits, flagged follow-ups, and reminders).",
+        allowed_roles=("ASHA_WORKER", "SUPERVISOR", "ADMIN"),
+        input_schema=GenerateDailyTaskSummaryInput,
+        output_schema=GenerateDailyTaskSummaryOutput,
+        action_class="READ",
+        permission_requirements="Restricted strictly to assigned ASHA cohort or authorized supervisor.",
+        confirmation_required=False,
+        validation_rules=("read-only summary over verified records",),
+        audit_requirements="Log daily task summary counts without PII.",
+    )
+
+    def run(
+        self,
+        validated_input: GenerateDailyTaskSummaryInput,
+        context: ToolExecutionContext,
+    ) -> GenerateDailyTaskSummaryOutput:
+        adapter = context.resolve_adapter()
+        summary = adapter.generate_daily_task_summary(
+            actor=context.identity.actor,
+            include_routine=validated_input.include_routine,
+            supervisor_explicitly_authorized=context.identity.supervisor_explicitly_authorized,
+        )
+        return GenerateDailyTaskSummaryOutput(**summary)
+
+
+class UpdatePatientRecordNotesInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    patient_id: str = Field(..., min_length=2, max_length=32)
+    next_visit: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    care_status: str | None = Field(
+        default=None, pattern=r"^(routine|follow-up|flagged)$"
+    )
+    coordination_note: str = Field(default="", max_length=300)
+    expected_version: int | None = Field(default=None, ge=1)
+
+
+class UpdatePatientRecordNotesOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    patient_id: str
+    next_visit: str
+    care_status: str
+    version: int
+    sync_status: str
+
+
+class UpdatePatientRecordNotesTool(BaseTool):
+    spec = ToolSpecification(
+        name="update_patient_record_notes",
+        description="Update permitted ASHA follow-up coordination fields (next_visit date, care_status, note) after explicit confirmation.",
+        allowed_roles=("ASHA_WORKER", "SUPERVISOR", "ADMIN"),
+        input_schema=UpdatePatientRecordNotesInput,
+        output_schema=UpdatePatientRecordNotesOutput,
+        action_class="SENSITIVE_WRITE",
+        permission_requirements="ASHA worker assigned patient only; confirmation mandatory; never diagnoses or alters ML scores.",
+        confirmation_required=True,
+        validation_rules=("valid assigned patient_id", "explicit confirmation mandatory"),
+        audit_requirements="Log patient_id and version increment without clinical note body.",
+    )
+
+    def run(
+        self,
+        validated_input: UpdatePatientRecordNotesInput,
+        context: ToolExecutionContext,
+    ) -> UpdatePatientRecordNotesOutput:
+        pid = context.resolved_patient_id or validated_input.patient_id
+        adapter = context.resolve_adapter()
+        updated = adapter.update_patient_record_notes(
+            actor=context.identity.actor,
+            patient_id=pid,
+            next_visit=validated_input.next_visit,
+            care_status=validated_input.care_status,
+            coordination_note=validated_input.coordination_note,
+            expected_version=validated_input.expected_version,
+            supervisor_explicitly_authorized=context.identity.supervisor_explicitly_authorized,
+        )
+        return UpdatePatientRecordNotesOutput(
+            patient_id=updated.patient_id,
+            next_visit=updated.next_visit,
+            care_status=updated.care_status,
+            version=updated.version,
+            sync_status=updated.sync_status,
         )

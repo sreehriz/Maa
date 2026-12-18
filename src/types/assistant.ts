@@ -7,6 +7,8 @@ export type AssistantPortalType = 'mother' | 'asha';
 
 export type AssistantLanguageCode = 'en' | 'kn' | 'ml' | 'hi' | 'tcy';
 
+export type AssistantLanguagePreference = 'auto' | AssistantLanguageCode;
+
 export type AssistantTurnStatus =
   | 'completed'
   | 'awaiting_confirmation'
@@ -35,6 +37,13 @@ export interface AssistantActionRecord {
     | 'denied'
     | 'validation_failed';
   confirmation_token?: string | null;
+  lifecycle_state?:
+    | 'planned'
+    | 'awaiting_confirmation'
+    | 'executing'
+    | 'completed'
+    | 'failed'
+    | 'pending_external_delivery';
   summary: string;
   result?: Record<string, unknown> | null;
 }
@@ -78,11 +87,15 @@ export interface VoiceLanguageCapability {
   stt_note: string;
   tts_supported: boolean;
   tts_note: string;
+  available_voices?: string[];
+  default_voice_id?: string | null;
 }
 
 export interface VoiceCapabilitiesResponse {
   backend_stt_configured: boolean;
   backend_tts_configured: boolean;
+  tts_provider?: string;
+  tts_streaming_supported?: boolean;
   offline_voice_supported: boolean;
   languages: VoiceLanguageCapability[];
 }
@@ -105,7 +118,19 @@ export interface VoiceSynthesizeResponse {
   mime_type: string;
   language_code: string;
   voice_id?: string | null;
+  provider_name?: string;
+  cache_hit?: boolean;
+  latency_ms?: number;
   error_detail?: string | null;
+}
+
+export interface VoiceSettingsPreferences {
+  voicePlaybackEnabled: boolean;
+  autoDetectLanguage: boolean;
+  defaultVoiceId: string;
+  malayalamVoiceId: string;
+  kannadaVoiceId: string;
+  speechRate: 0.85 | 1.0 | 1.15;
 }
 
 export type VoiceInteractionState =
@@ -114,6 +139,7 @@ export type VoiceInteractionState =
   | 'transcribing'
   | 'review'
   | 'speaking'
+  | 'paused'
   | 'error';
 
 export interface AssistantTurnResponse {
@@ -123,6 +149,7 @@ export interface AssistantTurnResponse {
   agent_type: string;
   status: AssistantTurnStatus;
   reply_text: string;
+  speech_text?: string | null;
   intent?: string | null;
   scope?: 'in_scope' | 'out_of_scope' | 'urgent_medical_concern' | null;
   language: AssistantLanguageMetadata;
@@ -184,7 +211,7 @@ export interface StoredAssistantConversation {
   ownerKey: string;
   portal: AssistantPortalType;
   title: string;
-  preferredLanguage: AssistantLanguageCode;
+  preferredLanguage: AssistantLanguagePreference;
   createdAtIso: string;
   updatedAtIso: string;
   messages: AssistantChatMessage[];

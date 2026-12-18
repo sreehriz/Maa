@@ -12,6 +12,7 @@ import type {
   AssistantHealthResponse,
   AssistantLanguageCode,
   AssistantLanguageOption,
+  AssistantLanguagePreference,
   AssistantTurnResponse,
   VoiceCapabilitiesResponse,
   VoiceSynthesizeResponse,
@@ -44,10 +45,37 @@ export interface SendAssistantMessageParams {
   actor: AssistantActorIdentity;
   conversationId: string;
   message: string;
-  preferredLanguage?: AssistantLanguageCode;
+  preferredLanguage?: AssistantLanguagePreference | null;
   confirmationToken?: string;
   reportedDangerSigns?: string[];
   submissionKey?: string;
+}
+
+function normalizeTurnResponsePayload(parsed: unknown): AssistantTurnResponse {
+  if (
+    !parsed ||
+    typeof parsed !== 'object' ||
+    typeof (parsed as { status?: unknown }).status !== 'string' ||
+    typeof (parsed as { reply_text?: unknown }).reply_text !== 'string'
+  ) {
+    throw new AssistantNetworkError(
+      'Received an incomplete response from the assistant service. No changes were applied.',
+      'server'
+    );
+  }
+  const typed = parsed as AssistantTurnResponse;
+  if (!typed.safety_flags || typeof typed.safety_flags !== 'object') {
+    typed.safety_flags = {
+      danger_sign_escalated: false,
+      triggered_danger_signs: [],
+      medical_boundary_enforced: false,
+      input_safety_flagged: false,
+      declares_patient_safe: false,
+    };
+  }
+  if (!Array.isArray(typed.actions)) typed.actions = [];
+  if (!Array.isArray(typed.source_references)) typed.source_references = [];
+  return typed;
 }
 
 export interface AssistantApiClientOptions {
@@ -55,6 +83,12 @@ export interface AssistantApiClientOptions {
   fetchFn?: typeof fetch;
   timeoutMs?: number;
   isOfflineFn?: () => boolean;
+}
+
+export interface StreamTurnCallbacks {
+  onStatus?: (phase: string) => void;
+  onTextDelta?: (delta: string, accumulated: string) => void;
+  signal?: AbortSignal;
 }
 
 function resolveDefaultBaseUrl(): string {
@@ -268,7 +302,10 @@ export class MotherAssistantApiClient {
         body: JSON.stringify({
           conversation_id: params.conversationId,
           message: params.message,
-          preferred_language: params.preferredLanguage ?? null,
+          preferred_language:
+            params.preferredLanguage && params.preferredLanguage !== 'auto'
+              ? params.preferredLanguage
+              : null,
           confirmation_token: params.confirmationToken ?? null,
           is_online: true,
           reported_danger_signs: params.reportedDangerSigns ?? [],
@@ -306,32 +343,162 @@ export class MotherAssistantApiClient {
           'server'
         );
       }
-      if (
-        !parsed ||
-        typeof parsed !== 'object' ||
-        typeof (parsed as { status?: unknown }).status !== 'string' ||
-        typeof (parsed as { reply_text?: unknown }).reply_text !== 'string'
-      ) {
+      return normalizeTurnResponsePayload(parsed);
+    } finally {
+      this.inFlightKeys.delete(dedupeKey);
+    }
+  }
+
+  async sendMessageStream(
+    params: SendAssistantMessageParams,
+    callbacks: StreamTurnCallbacks = {}
+  ): Promise<AssistantTurnResponse> {
+    const dedupeKey =
+      params.submissionKey ??
+      `${params.conversationId}:${params.message.trim().toLowerCase()}:${params.confirmationToken ?? ''}`;
+
+    if (this.inFlightKeys.has(dedupeKey)) {
+      throw new DuplicateSubmissionGuardError();
+    }
+
+    if (this.isOfflineFn()) {
+      throw new AssistantNetworkError(
+        'You appear to be offline. Conversational AI requires connectivity unless a verified local LLM runtime is active. Your draft is preserved below.',
+        'offline'
+      );
+    }
+
+    this.inFlightKeys.add(dedupeKey);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.max(this.timeoutMs, 30000));
+    const abortListener = () => controller.abort();
+    callbacks.signal?.addEventListener('abort', abortListener);
+
+    try {
+      const token = await this.ensureBearerToken(params.actor);
+      let resp: Response;
+      try {
+        resp = await this.fetchFn(`${this.baseUrl}/api/assistant/message/stream`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          signal: controller.signal,
+          body: JSON.stringify({
+            conversation_id: params.conversationId,
+            message: params.message,
+            preferred_language:
+              params.preferredLanguage && params.preferredLanguage !== 'auto'
+                ? params.preferredLanguage
+                : null,
+            confirmation_token: params.confirmationToken ?? null,
+            is_online: true,
+            reported_danger_signs: params.reportedDangerSigns ?? [],
+          }),
+        });
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') {
+          throw new AssistantNetworkError(
+            'The assistant service took too long to respond. Your message was kept so you can retry.',
+            'timeout'
+          );
+        }
         throw new AssistantNetworkError(
-          'Received an incomplete response from the assistant service. No changes were applied.',
+          'Unable to reach the MOTHER assistant server. Check your connection and retry.',
+          'network'
+        );
+      }
+
+      if (resp.status === 404 || resp.status === 405) {
+        this.inFlightKeys.delete(dedupeKey);
+        return await this.sendMessage(params);
+      }
+      if (resp.status === 401 || resp.status === 403) {
+        this.clearSession();
+        throw new AssistantNetworkError(
+          'Your session authorization expired or was denied by the server. Please retry.',
+          'auth'
+        );
+      }
+      if (resp.status === 429) {
+        throw new AssistantNetworkError(
+          'Rate limit reached (HTTP 429). Please wait a few seconds before retrying.',
+          'server'
+        );
+      }
+      if (!resp.ok) {
+        throw new AssistantNetworkError(
+          `Assistant service returned HTTP ${resp.status}. No changes were applied.`,
           'server'
         );
       }
 
-      const typed = parsed as AssistantTurnResponse;
-      if (!typed.safety_flags || typeof typed.safety_flags !== 'object') {
-        typed.safety_flags = {
-          danger_sign_escalated: false,
-          triggered_danger_signs: [],
-          medical_boundary_enforced: false,
-          input_safety_flagged: false,
-          declares_patient_safe: false,
-        };
+      const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('text/event-stream') || !resp.body) {
+        const parsed = await resp.json();
+        const turn = normalizeTurnResponsePayload(parsed);
+        if (turn.reply_text) {
+          callbacks.onTextDelta?.(turn.reply_text, turn.reply_text);
+        }
+        return turn;
       }
-      if (!Array.isArray(typed.actions)) typed.actions = [];
-      if (!Array.isArray(typed.source_references)) typed.source_references = [];
-      return typed;
+
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let rawBuffer = '';
+      let accumulatedText = '';
+      let finalTurn: AssistantTurnResponse | null = null;
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        rawBuffer += decoder.decode(value, { stream: true });
+        const events = rawBuffer.split(/\r?\n\r?\n/);
+        rawBuffer = events.pop() ?? '';
+
+        for (const rawEvt of events) {
+          const lines = rawEvt.split(/\r?\n/);
+          let dataLine = '';
+          for (const line of lines) {
+            if (line.startsWith('data:')) {
+              dataLine += line.slice(5).trim();
+            }
+          }
+          if (!dataLine) continue;
+          let evtPayload: Record<string, unknown>;
+          try {
+            evtPayload = JSON.parse(dataLine) as Record<string, unknown>;
+          } catch {
+            continue;
+          }
+          const evtKind = String(evtPayload.event ?? '');
+          if (evtKind === 'status' && typeof evtPayload.phase === 'string') {
+            callbacks.onStatus?.(evtPayload.phase);
+          } else if (evtKind === 'text_delta' && typeof evtPayload.delta === 'string') {
+            accumulatedText += evtPayload.delta;
+            callbacks.onTextDelta?.(evtPayload.delta, accumulatedText);
+          } else if (evtKind === 'final' && evtPayload.response) {
+            finalTurn = normalizeTurnResponsePayload(evtPayload.response);
+          } else if (evtKind === 'error') {
+            throw new AssistantNetworkError(
+              String(evtPayload.detail ?? 'The assistant stream was interrupted.'),
+              'server'
+            );
+          }
+        }
+      }
+
+      if (!finalTurn) {
+        throw new AssistantNetworkError(
+          'Received an incomplete stream from the assistant service.',
+          'server'
+        );
+      }
+      return finalTurn;
     } finally {
+      clearTimeout(timer);
+      callbacks.signal?.removeEventListener('abort', abortListener);
       this.inFlightKeys.delete(dedupeKey);
     }
   }
@@ -350,7 +517,7 @@ export class MotherAssistantApiClient {
   async transcribeAudio(params: {
     actor: AssistantActorIdentity;
     audioBase64: string;
-    languageHint: AssistantLanguageCode;
+    languageHint: AssistantLanguagePreference;
   }): Promise<VoiceTranscribeResponse> {
     if (this.isOfflineFn()) {
       return {
@@ -388,6 +555,7 @@ export class MotherAssistantApiClient {
     actor: AssistantActorIdentity;
     text: string;
     languageCode: AssistantLanguageCode;
+    voiceId?: string;
   }): Promise<VoiceSynthesizeResponse> {
     if (this.isOfflineFn()) {
       return {
@@ -407,6 +575,7 @@ export class MotherAssistantApiClient {
       body: JSON.stringify({
         text: params.text,
         language_code: params.languageCode,
+        ...(params.voiceId ? { voice_id: params.voiceId } : {}),
         is_online: true,
       }),
     });
@@ -423,13 +592,14 @@ export class MotherAssistantApiClient {
     actor: AssistantActorIdentity;
     visits?: Array<Record<string, unknown>>;
     reminders?: Array<Record<string, unknown>>;
+    patients?: Array<Record<string, unknown>>;
   }): Promise<{
     synced_count: number;
     conflict_count: number;
     failed_count: number;
     outcomes: Array<{
       client_record_id: string;
-      record_kind: 'visit' | 'reminder';
+      record_kind: 'visit' | 'reminder' | 'patient';
       sync_status: 'local-only' | 'synced' | 'pending-sync' | 'failed-sync';
       outcome: 'synced' | 'idempotent_replay' | 'conflict_rejected' | 'failed_sync';
       server_record_id?: string | null;
@@ -452,6 +622,7 @@ export class MotherAssistantApiClient {
       body: JSON.stringify({
         visits: params.visits ?? [],
         reminders: params.reminders ?? [],
+        patients: params.patients ?? [],
       }),
     });
     if (resp.status === 401 || resp.status === 403) {
@@ -472,7 +643,7 @@ export class MotherAssistantApiClient {
       failed_count: number;
       outcomes: Array<{
         client_record_id: string;
-        record_kind: 'visit' | 'reminder';
+        record_kind: 'visit' | 'reminder' | 'patient';
         sync_status: 'local-only' | 'synced' | 'pending-sync' | 'failed-sync';
         outcome: 'synced' | 'idempotent_replay' | 'conflict_rejected' | 'failed_sync';
         server_record_id?: string | null;

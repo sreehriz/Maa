@@ -653,6 +653,17 @@ class Stage25BrowserE2ETests(unittest.TestCase):
             if "/api/assistant/message" not in url:
                 self.cdp.send("Fetch.continueRequest", {"requestId": req_id})
                 return
+            if url.rstrip("/").endswith("/message/stream"):
+                stream_404 = base64.b64encode(
+                    json.dumps({"detail": "stream fallback"}).encode("utf-8")
+                ).decode("ascii")
+                self.cdp.send("Fetch.fulfillRequest", {
+                    "requestId": req_id,
+                    "responseCode": 404,
+                    "responseHeaders": [{"name": "Content-Type", "value": "application/json"}],
+                    "body": stream_404,
+                })
+                return
 
             mock_step["count"] += 1
             step = mock_step["count"]
@@ -722,7 +733,10 @@ class Stage25BrowserE2ETests(unittest.TestCase):
 
         self.cdp.on("Fetch.requestPaused", handle_fetch)
         self.cdp.send("Fetch.enable", {
-            "patterns": [{"urlPattern": "*/api/assistant/message", "requestStage": "Request"}],
+            "patterns": [
+                {"urlPattern": "*/api/assistant/message", "requestStage": "Request"},
+                {"urlPattern": "*/api/assistant/message/stream", "requestStage": "Request"},
+            ],
         })
 
         # Step 1: 503 Error -> Retry button -> Step 2 Clarification UI

@@ -36,6 +36,7 @@ class ToolExecutionContext:
     resolved_patient_id: str | None
     data_store: Stage1ApplicationDataStore
     data_adapter: Any | None = None
+    ml_bridge: Any | None = None
 
     def resolve_adapter(self) -> Any:
         """Return active ApplicationDataAdapter (falling back to InMemory adapter)."""

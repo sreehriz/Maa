@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -95,6 +96,15 @@ class LLMProvider(ABC):
         request: LLMGenerationRequest,
     ) -> str:
         """Generate grounded natural-language reply after tool/knowledge execution."""
+
+    def stream_response(
+        self,
+        request: LLMGenerationRequest,
+    ) -> Iterator[str]:
+        """Stream grounded response text deltas cleanly (default yields single full reply)."""
+        reply = self.generate_response(request)
+        if reply:
+            yield reply
 
 
 # Re-export cleanly at module tail so callers importing from Stage 1 path keep working.
